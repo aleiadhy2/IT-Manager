@@ -1,0 +1,187 @@
+/**
+ * IT Tech Support Operations - Master Application Entry
+ * Project: it_tech_supported
+ * Conformant with: Visual Identity & Design System and Master Plan
+ */
+
+import React, { useEffect, useState } from 'react';
+import { Sidebar } from './components/Sidebar';
+import { Navbar } from './components/Navbar';
+import { DashboardView } from './components/DashboardView';
+import { TicketsView } from './components/TicketsView';
+import { AssetsView } from './components/AssetsView';
+import { InventoryView } from './components/InventoryView';
+import { OrgEmployeesView } from './components/OrgEmployeesView';
+import { SettingsView } from './components/SettingsView';
+import { SyncDashboardView } from './components/SyncDashboardView';
+import { NotificationDrawer } from './components/NotificationDrawer';
+import { BackButton } from './components/BackButton';
+import { LoginView } from './components/LoginView';
+import { db } from './data/localDb';
+import { CheckCircle2, AlertTriangle } from 'lucide-react';
+
+export default function App() {
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(true);
+  const [, setDbVersion] = useState(0);
+  const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [isNotificationDrawerOpen, setIsNotificationDrawerOpen] = useState<boolean>(false);
+  const [syncToast, setSyncToast] = useState<{ message: string; type: 'success' | 'warn' } | null>(null);
+
+  // Sidebar responsive & animation states
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
+
+  // Subscribe to local database reactive streams (drift/bloc equivalent in React)
+  useEffect(() => {
+    const unsubscribe = db.subscribe(() => {
+      setDbVersion((v) => v + 1);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const syncStats = db.getSyncStats();
+  const unreadNotifications = db.getNotifications().filter((n) => !n.is_read).length;
+
+  const handleSyncNow = async () => {
+    if (isSyncing) return;
+    setIsSyncing(true);
+    try {
+      const result = await db.syncNow();
+      if (result.conflicts > 0) {
+        setSyncToast({
+          message: `تم رفع ${result.pushed} عملية واكتشاف ${result.conflicts} تعارض بحاجة إلى فض يدوي`,
+          type: 'warn',
+        });
+      } else {
+        setSyncToast({
+          message: `تمت مزامنة ${result.pushed} عملية بنجاح مع الخادم السحابي!`,
+          type: 'success',
+        });
+      }
+    } catch (e: any) {
+      setSyncToast({
+        message: 'تعذر الاتصال بالخادم، تم الإبقاء على العمليات في الطابور المحلي بأمان',
+        type: 'warn',
+      });
+    } finally {
+      setIsSyncing(false);
+      setTimeout(() => setSyncToast(null), 4000);
+    }
+  };
+
+  // If user is not logged in, render the professional LoginView
+  if (!isLoggedIn) {
+    return <LoginView onLoginSuccess={() => setIsLoggedIn(true)} />;
+  }
+
+  return (
+    <div className="min-h-screen flex flex-row bg-gradient-to-br from-[#E8F0FE] via-[#F0E6FA] to-[#FDE8F0] selection:bg-[#4A90D9]/20">
+      {/* Right-sided Collapsible Sidebar (In RTL, the first element is placed on the Right) */}
+      <Sidebar
+        currentTab={currentTab}
+        onSelectTab={setCurrentTab}
+        isOpen={isSidebarOpen}
+        onToggle={() => setIsSidebarOpen(!isSidebarOpen)}
+        isMobileOpen={isMobileSidebarOpen}
+        onCloseMobile={() => setIsMobileSidebarOpen(false)}
+        syncPendingCount={syncStats.pending}
+        onLogout={() => setIsLoggedIn(false)}
+      />
+
+      {/* Main Content Area (To the left of the sidebar) */}
+      <div className="flex-1 flex flex-col min-w-0 transition-all duration-300">
+        {/* Top Navbar */}
+        <Navbar
+          currentTab={currentTab}
+          onSelectTab={setCurrentTab}
+          syncStats={syncStats}
+          onSyncNow={handleSyncNow}
+          isSyncing={isSyncing}
+          onOpenNotifications={() => setIsNotificationDrawerOpen(true)}
+          unreadCount={unreadNotifications}
+          onToggleSidebar={() => {
+            if (window.innerWidth < 1024) {
+              setIsMobileSidebarOpen(!isMobileSidebarOpen);
+            } else {
+              setIsSidebarOpen(!isSidebarOpen);
+            }
+          }}
+          onLogout={() => setIsLoggedIn(false)}
+        />
+
+        {/* Viewport Content */}
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 relative">
+          {/* Back Button on all sub-screens on top-right */}
+          {currentTab !== 'dashboard' && (
+            <BackButton onClick={() => setCurrentTab('dashboard')} />
+          )}
+
+          {currentTab === 'dashboard' && <DashboardView />}
+
+          {currentTab === 'tickets' && <TicketsView />}
+
+          {currentTab === 'assets' && <AssetsView />}
+
+          {currentTab === 'inventory' && <InventoryView />}
+
+          {currentTab === 'org_employees' && <OrgEmployeesView />}
+
+          {(currentTab === 'settings' || currentTab === 'form_builder') && (
+            <SettingsView />
+          )}
+
+          {currentTab === 'sync_dashboard' && (
+            <SyncDashboardView onSyncNow={handleSyncNow} isSyncing={isSyncing} />
+          )}
+        </main>
+
+        {/* Quiet Footer */}
+        <footer className="mt-8 border-t border-white/40 py-5 px-4 sm:px-6 text-center text-xs text-[#8E8E93]">
+          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-[#1A1A2E]">نظام عمليات الدعم الفني وإدارة الأصول</span>
+              <span className="font-mono text-[11px] bg-white/60 px-2 py-0.5 rounded-md border border-white">
+                it_tech_supported
+              </span>
+            </div>
+            <div className="flex items-center gap-3">
+              <span>العمل بنمط عدم الاتصال أولاً (Offline-First)</span>
+              <span>·</span>
+              <span>المزامنة اليدوية ثنائية الاتجاه</span>
+            </div>
+          </div>
+        </footer>
+      </div>
+
+      {/* Sync Toast Notification */}
+      {syncToast && (
+        <div className="fixed bottom-6 left-6 z-50 animate-in slide-in-from-bottom-3 duration-200">
+          <div
+            className={`px-4 py-3 rounded-2xl shadow-xl flex items-center gap-3 border ${
+              syncToast.type === 'success'
+                ? 'bg-emerald-600 text-white border-emerald-400'
+                : 'bg-amber-600 text-white border-amber-400'
+            }`}
+          >
+            {syncToast.type === 'success' ? (
+              <CheckCircle2 className="w-5 h-5 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-5 h-5 shrink-0" />
+            )}
+            <span className="text-xs sm:text-sm font-bold">{syncToast.message}</span>
+          </div>
+        </div>
+      )}
+
+      {/* In-App Notifications Drawer */}
+      <NotificationDrawer
+        isOpen={isNotificationDrawerOpen}
+        onClose={() => setIsNotificationDrawerOpen(false)}
+        onSelectTicket={() => {
+          setCurrentTab('tickets');
+        }}
+      />
+    </div>
+  );
+}

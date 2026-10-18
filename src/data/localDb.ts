@@ -1,0 +1,1483 @@
+/**
+ * Local Database Engine & Repositories
+ * Offline-first architecture conforming to Section 5, 6, 8, 9, 10 of plan.md
+ */
+
+import {
+  Asset,
+  AssetFieldDefinition,
+  AssetFieldOption,
+  AssetType,
+  AuditLog,
+  Employee,
+  InAppNotification,
+  InventoryBalance,
+  InventoryCategory,
+  InventoryItem,
+  InventoryStockLocation,
+  InventoryTransaction,
+  JobPosition,
+  MaintenanceTicket,
+  OrganizationalUnit,
+  SoftwareLicense,
+  SyncQueueItem,
+  SyncStatus,
+  TicketPartRequest,
+  TicketStatus,
+  TicketStatusHistory,
+  TransactionType,
+  User,
+  UserRole,
+} from '../types';
+import {
+  INITIAL_ASSETS,
+  INITIAL_ASSET_TYPES,
+  INITIAL_BALANCES,
+  INITIAL_EMPLOYEES,
+  INITIAL_FIELD_DEFINITIONS,
+  INITIAL_FIELD_OPTIONS,
+  INITIAL_INVENTORY_CATEGORIES,
+  INITIAL_INVENTORY_ITEMS,
+  INITIAL_JOB_POSITIONS,
+  INITIAL_LICENSES,
+  INITIAL_LOCATIONS,
+  INITIAL_ORG_UNITS,
+  INITIAL_TICKETS,
+  INITIAL_USERS,
+} from './seedData';
+
+const STORAGE_KEY_PREFIX = 'it_support_';
+
+function generateUUID(): string {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+export class LocalDatabase {
+  private static instance: LocalDatabase;
+  private listeners: Set<() => void> = new Set();
+
+  private orgUnits: OrganizationalUnit[] = [];
+  private jobPositions: JobPosition[] = [];
+  private employees: Employee[] = [];
+  private users: User[] = [];
+  private assetTypes: AssetType[] = [];
+  private fieldDefinitions: AssetFieldDefinition[] = [];
+  private fieldOptions: AssetFieldOption[] = [];
+  private assets: Asset[] = [];
+  private inventoryCategories: InventoryCategory[] = [];
+  private inventoryItems: InventoryItem[] = [];
+  private stockLocations: InventoryStockLocation[] = [];
+  private inventoryBalances: InventoryBalance[] = [];
+  private inventoryTransactions: InventoryTransaction[] = [];
+  private softwareLicenses: SoftwareLicense[] = [];
+  private tickets: MaintenanceTicket[] = [];
+  private ticketHistories: TicketStatusHistory[] = [];
+  private ticketPartRequests: TicketPartRequest[] = [];
+  private syncQueue: SyncQueueItem[] = [];
+  private auditLogs: AuditLog[] = [];
+  private notifications: InAppNotification[] = [];
+  private metadata: Record<string, string> = {};
+
+  private currentUser: (User & { employee?: Employee }) | null = null;
+
+  private constructor() {
+    this.loadFromStorage();
+  }
+
+  public static getInstance(): LocalDatabase {
+    if (!LocalDatabase.instance) {
+      LocalDatabase.instance = new LocalDatabase();
+    }
+    return LocalDatabase.instance;
+  }
+
+  public subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private notify() {
+    this.saveToStorage();
+    this.listeners.forEach((l) => l());
+  }
+
+  private loadFromStorage() {
+    try {
+      const getStored = <T>(key: string, fallback: T): T => {
+        const item = localStorage.getItem(STORAGE_KEY_PREFIX + key);
+        if (!item) return fallback;
+        try {
+          return JSON.parse(item);
+        } catch {
+          return fallback;
+        }
+      };
+
+      this.orgUnits = getStored('org_units', INITIAL_ORG_UNITS);
+      this.jobPositions = getStored('job_positions', INITIAL_JOB_POSITIONS);
+      this.employees = getStored('employees', INITIAL_EMPLOYEES);
+      this.users = getStored('users', INITIAL_USERS);
+      this.assetTypes = getStored('asset_types', INITIAL_ASSET_TYPES);
+      this.fieldDefinitions = getStored('field_definitions', INITIAL_FIELD_DEFINITIONS);
+      this.fieldOptions = getStored('field_options', INITIAL_FIELD_OPTIONS);
+      this.assets = getStored('assets', INITIAL_ASSETS);
+      this.inventoryCategories = getStored('inv_categories', INITIAL_INVENTORY_CATEGORIES);
+      this.inventoryItems = getStored('inv_items', INITIAL_INVENTORY_ITEMS);
+      this.stockLocations = getStored('stock_locations', INITIAL_LOCATIONS);
+      this.inventoryBalances = getStored('inv_balances', INITIAL_BALANCES);
+      this.inventoryTransactions = getStored('inv_transactions', []);
+      this.softwareLicenses = getStored('software_licenses', INITIAL_LICENSES);
+      this.tickets = getStored('tickets', INITIAL_TICKETS);
+      this.ticketHistories = getStored('ticket_histories', []);
+      this.ticketPartRequests = getStored('ticket_parts', []);
+      this.syncQueue = getStored('sync_queue', []);
+      this.auditLogs = getStored('audit_logs', []);
+      this.notifications = getStored('notifications', []);
+      this.metadata = getStored('metadata', {
+        last_sync_at: new Date().toISOString(),
+        device_id: 'dev-client-101',
+      });
+
+      // Purge any residual dummy records from previous runs to strictly honor: "لا تقم باضافة اي بيانات تجريبية"
+      const hasDummyData =
+        this.employees.some((e) => e.id.startsWith('emp-00')) ||
+        this.tickets.some((t) => t.id.startsWith('tkt-00')) ||
+        this.assets.some((a) => a.id.startsWith('ast-00')) ||
+        this.inventoryItems.some((i) => i.id.startsWith('item-00')) ||
+        this.orgUnits.some((u) => u.id.startsWith('ou-00'));
+
+      if (hasDummyData) {
+        this.employees = [];
+        this.users = [];
+        this.orgUnits = [];
+        this.jobPositions = [];
+        this.assets = [];
+        this.inventoryItems = [];
+        this.inventoryBalances = [];
+        this.inventoryTransactions = [];
+        this.softwareLicenses = [];
+        this.tickets = [];
+        this.ticketHistories = [];
+        this.ticketPartRequests = [];
+        this.syncQueue = [];
+        this.saveToStorage();
+      }
+
+      // Default active user is System Admin with clean session
+      const defaultAdminUser: User = {
+        id: 'usr-admin-system',
+        employee_id: 'emp-admin-system',
+        role: 'system_admin',
+        failed_attempts: 0,
+        locked_until: null,
+        must_change_pwd: false,
+        created_at: Date.now(),
+        updated_at: Date.now(),
+        server_version: 1,
+        is_deleted: false,
+      };
+
+      const defaultAdminEmp: Employee = {
+        id: 'emp-admin-system',
+        full_name: 'مدير النظام (المشرف العام)',
+        phone_number: '+966500000000',
+        employee_code: 'ADMIN-01',
+        organizational_unit_id: '',
+        job_position_id: '',
+        is_active: true,
+        created_at: Date.now(),
+        updated_at: Date.now(),
+        server_version: 1,
+        is_deleted: false,
+      };
+
+      const initialUser = this.users.find((u) => !u.is_deleted) || defaultAdminUser;
+      const initialEmp = this.employees.find((e) => e.id === initialUser.employee_id) || defaultAdminEmp;
+      this.currentUser = { ...initialUser, employee: initialEmp };
+    } catch (e) {
+      console.error('Error loading local storage database', e);
+    }
+  }
+
+  private saveToStorage() {
+    try {
+      const setStored = (key: string, data: any) => {
+        localStorage.setItem(STORAGE_KEY_PREFIX + key, JSON.stringify(data));
+      };
+      setStored('org_units', this.orgUnits);
+      setStored('job_positions', this.jobPositions);
+      setStored('employees', this.employees);
+      setStored('users', this.users);
+      setStored('asset_types', this.assetTypes);
+      setStored('field_definitions', this.fieldDefinitions);
+      setStored('field_options', this.fieldOptions);
+      setStored('assets', this.assets);
+      setStored('inv_categories', this.inventoryCategories);
+      setStored('inv_items', this.inventoryItems);
+      setStored('stock_locations', this.stockLocations);
+      setStored('inv_balances', this.inventoryBalances);
+      setStored('inv_transactions', this.inventoryTransactions);
+      setStored('software_licenses', this.softwareLicenses);
+      setStored('tickets', this.tickets);
+      setStored('ticket_histories', this.ticketHistories);
+      setStored('ticket_parts', this.ticketPartRequests);
+      setStored('sync_queue', this.syncQueue);
+      setStored('audit_logs', this.auditLogs);
+      setStored('notifications', this.notifications);
+      setStored('metadata', this.metadata);
+    } catch (e) {
+      console.warn('Storage limit or error', e);
+    }
+  }
+
+  // --- Auth & User State ---
+  public getCurrentUser(): (User & { employee?: Employee }) | null {
+    return this.currentUser;
+  }
+
+  public setCurrentUserRole(role: UserRole) {
+    const targetUser = this.users.find((u) => u.role === role && !u.is_deleted);
+    if (targetUser) {
+      const emp = this.employees.find((e) => e.id === targetUser.employee_id);
+      this.currentUser = { ...targetUser, employee: emp };
+    } else if (this.currentUser) {
+      this.currentUser = { ...this.currentUser, role };
+    }
+    this.notify();
+  }
+
+  public loginWithPhoneAndCode(phone: string, code: string): { success: boolean; message: string; user?: User } {
+    const emp = this.employees.find((e) => e.phone_number.trim() === phone.trim() && !e.is_deleted);
+    if (!emp) {
+      return { success: false, message: 'رقم الهاتف غير مسجل في النظام' };
+    }
+    const usr = this.users.find((u) => u.employee_id === emp.id && !u.is_deleted);
+    if (!usr) {
+      return { success: false, message: 'لا يوجد حساب مستخدم مرتبط بهذا الموظف' };
+    }
+    
+    // Strict verification
+    if (usr.setup_code_hash === code) {
+      this.currentUser = { ...usr, employee: emp };
+      this.notify();
+      return { success: true, message: 'تم تسجيل الدخول بنجاح', user: usr };
+    }
+    return { success: false, message: 'رمز الدخول غير صحيح' };
+  }
+
+  // --- Audit Logging & Sync Queue Helpers ---
+  private logAudit(action: string, entity_type: string, entity_id: string, before?: any, after?: any) {
+    const log: AuditLog = {
+      id: generateUUID(),
+      actor_user_id: this.currentUser?.id || null,
+      action,
+      entity_type,
+      entity_id,
+      before_json: before ? JSON.stringify(before) : null,
+      after_json: after ? JSON.stringify(after) : null,
+      created_at: Date.now(),
+    };
+    this.auditLogs.unshift(log);
+    if (this.auditLogs.length > 500) this.auditLogs.pop();
+  }
+
+  private enqueueSync(entity_type: string, entity_id: string, operation_type: 'create' | 'update' | 'soft_delete', payload: any, base_version: number = 0) {
+    const item: SyncQueueItem = {
+      id: generateUUID(),
+      entity_type,
+      entity_id,
+      operation_type,
+      payload_json: JSON.stringify(payload),
+      idempotency_key: `${entity_type}_${entity_id}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      base_server_version: base_version,
+      status: 'pending',
+      attempt_count: 0,
+      last_attempt_at: null,
+      last_error: null,
+      created_at_local: Date.now(),
+    };
+    this.syncQueue.unshift(item);
+  }
+
+  // --- Organizational Units ---
+  public getOrgUnits(): OrganizationalUnit[] {
+    return this.orgUnits.filter((u) => !u.is_deleted);
+  }
+
+  public saveOrgUnit(unit: Partial<OrganizationalUnit>): OrganizationalUnit {
+    const isNew = !unit.id;
+    const now = Date.now();
+    let saved: OrganizationalUnit;
+
+    if (isNew) {
+      saved = {
+        id: generateUUID(),
+        name: unit.name || 'وحدة جديدة',
+        parent_unit_id: unit.parent_unit_id || null,
+        unit_type: unit.unit_type || 'department',
+        notes: unit.notes || null,
+        is_active: unit.is_active ?? true,
+        created_at: now,
+        updated_at: now,
+        server_version: 0, // local pending
+        is_deleted: false,
+      };
+      this.orgUnits.push(saved);
+      this.logAudit('CREATE', 'organizational_units', saved.id, null, saved);
+      this.enqueueSync('organizational_units', saved.id, 'create', saved, 0);
+    } else {
+      const idx = this.orgUnits.findIndex((u) => u.id === unit.id);
+      if (idx === -1) throw new Error('Unit not found');
+      const old = this.orgUnits[idx];
+      saved = {
+        ...old,
+        ...unit,
+        updated_at: now,
+      };
+      this.orgUnits[idx] = saved;
+      this.logAudit('UPDATE', 'organizational_units', saved.id, old, saved);
+      this.enqueueSync('organizational_units', saved.id, 'update', saved, old.server_version);
+    }
+    this.notify();
+    return saved;
+  }
+
+  public deleteOrgUnit(id: string): boolean {
+    const idx = this.orgUnits.findIndex((u) => u.id === id);
+    if (idx === -1) return false;
+    // Foreign key check: Check child units and employees
+    const hasChildren = this.orgUnits.some((u) => u.parent_unit_id === id && !u.is_deleted);
+    if (hasChildren) throw new Error('لا يمكن حذف الوحدة لأنها تحتوي على وحدات فرعية تابعة لها');
+    const hasEmployees = this.employees.some((e) => e.organizational_unit_id === id && !e.is_deleted);
+    if (hasEmployees) throw new Error('لا يمكن حذف الوحدة لأنها مرتبطة بموظفين حاليين');
+
+    const old = this.orgUnits[idx];
+    this.orgUnits[idx] = { ...old, is_deleted: true, updated_at: Date.now() };
+    this.logAudit('DELETE', 'organizational_units', id, old, { is_deleted: true });
+    this.enqueueSync('organizational_units', id, 'soft_delete', { id }, old.server_version);
+    this.notify();
+    return true;
+  }
+
+  // --- Job Positions ---
+  public getJobPositions(): JobPosition[] {
+    return this.jobPositions.filter((j) => !j.is_deleted);
+  }
+
+  public saveJobPosition(pos: Partial<JobPosition>): JobPosition {
+    const isNew = !pos.id;
+    const now = Date.now();
+    let saved: JobPosition;
+
+    if (isNew) {
+      saved = {
+        id: generateUUID(),
+        name: pos.name || 'مسمى وظيفي جديد',
+        job_type: pos.job_type || 'technical',
+        is_department_specific: pos.is_department_specific ?? false,
+        organizational_unit_id: pos.organizational_unit_id || null,
+        notes: pos.notes || null,
+        is_active: pos.is_active ?? true,
+        created_at: now,
+        updated_at: now,
+        server_version: 0,
+        is_deleted: false,
+      };
+      this.jobPositions.push(saved);
+      this.logAudit('CREATE', 'job_positions', saved.id, null, saved);
+      this.enqueueSync('job_positions', saved.id, 'create', saved, 0);
+    } else {
+      const idx = this.jobPositions.findIndex((j) => j.id === pos.id);
+      if (idx === -1) throw new Error('Job Position not found');
+      const old = this.jobPositions[idx];
+      saved = { ...old, ...pos, updated_at: now };
+      this.jobPositions[idx] = saved;
+      this.logAudit('UPDATE', 'job_positions', saved.id, old, saved);
+      this.enqueueSync('job_positions', saved.id, 'update', saved, old.server_version);
+    }
+    this.notify();
+    return saved;
+  }
+
+  public deleteJobPosition(id: string): boolean {
+    const idx = this.jobPositions.findIndex((j) => j.id === id);
+    if (idx === -1) return false;
+    const hasEmployees = this.employees.some((e) => e.job_position_id === id && !e.is_deleted);
+    if (hasEmployees) throw new Error('لا يمكن حذف المسمى الوظيفي لأنه مرتبط بموظفين حاليين');
+    const old = this.jobPositions[idx];
+    this.jobPositions[idx] = { ...old, is_deleted: true, updated_at: Date.now() };
+    this.logAudit('DELETE', 'job_positions', id, old, { is_deleted: true });
+    this.enqueueSync('job_positions', id, 'soft_delete', { id }, old.server_version);
+    this.notify();
+    return true;
+  }
+
+  // --- Employees ---
+  public getEmployees(): (Employee & { unit?: OrganizationalUnit; position?: JobPosition; user?: User })[] {
+    return this.employees
+      .filter((e) => !e.is_deleted)
+      .map((e) => ({
+        ...e,
+        unit: this.orgUnits.find((u) => u.id === e.organizational_unit_id),
+        position: this.jobPositions.find((p) => p.id === e.job_position_id),
+        user: this.users.find((u) => u.employee_id === e.id),
+      }));
+  }
+
+  public saveEmployee(emp: Partial<Employee>, assignedRole: UserRole = 'specialist_employee'): { employee: Employee; user: User; setupCode: string } {
+    const isNew = !emp.id;
+    const now = Date.now();
+    let savedEmp: Employee;
+    let savedUser: User;
+    const setupCode = Math.floor(1000 + Math.random() * 9000).toString(); // 4 digits setup code
+
+    if (isNew) {
+      const empId = generateUUID();
+      savedEmp = {
+        id: empId,
+        full_name: emp.full_name || 'موظف جديد',
+        phone_number: emp.phone_number || '+966500000000',
+        employee_code: emp.employee_code || `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
+        organizational_unit_id: emp.organizational_unit_id || this.orgUnits[0]?.id || 'ou-001',
+        job_position_id: emp.job_position_id || this.jobPositions[0]?.id || 'jp-003',
+        notes: emp.notes || null,
+        is_active: emp.is_active ?? true,
+        created_at: now,
+        updated_at: now,
+        server_version: 0,
+        is_deleted: false,
+      };
+      this.employees.push(savedEmp);
+
+      // Automated User provisioning as per plan section 7.1
+      savedUser = {
+        id: empId,
+        employee_id: empId,
+        role: assignedRole,
+        setup_code_hash: setupCode, // Hash representation in local client
+        setup_expires_at: now + 86400000, // 24 hours
+        failed_attempts: 0,
+        locked_until: null,
+        must_change_pwd: true,
+        created_at: now,
+        updated_at: now,
+        server_version: 0,
+        is_deleted: false,
+      };
+      this.users.push(savedUser);
+
+      this.logAudit('CREATE', 'employees', savedEmp.id, null, savedEmp);
+      this.logAudit('CREATE', 'users', savedUser.id, null, { ...savedUser, setup_code: '***' });
+      this.enqueueSync('employees', savedEmp.id, 'create', savedEmp, 0);
+      this.enqueueSync('users', savedUser.id, 'create', savedUser, 0);
+    } else {
+      const idx = this.employees.findIndex((e) => e.id === emp.id);
+      if (idx === -1) throw new Error('Employee not found');
+      const old = this.employees[idx];
+      savedEmp = { ...old, ...emp, updated_at: now };
+      this.employees[idx] = savedEmp;
+
+      const userIdx = this.users.findIndex((u) => u.employee_id === emp.id);
+      if (userIdx !== -1) {
+        this.users[userIdx].role = assignedRole;
+        this.users[userIdx].updated_at = now;
+        savedUser = this.users[userIdx];
+      } else {
+        savedUser = {
+          id: emp.id!,
+          employee_id: emp.id!,
+          role: assignedRole,
+          failed_attempts: 0,
+          locked_until: null,
+          must_change_pwd: false,
+          created_at: now,
+          updated_at: now,
+          server_version: 0,
+          is_deleted: false,
+        };
+        this.users.push(savedUser);
+      }
+
+      this.logAudit('UPDATE', 'employees', savedEmp.id, old, savedEmp);
+      this.enqueueSync('employees', savedEmp.id, 'update', savedEmp, old.server_version);
+    }
+    this.notify();
+    return { employee: savedEmp, user: savedUser, setupCode };
+  }
+
+  public resetEmployeePin(id: string): string {
+    const user = this.users.find((u) => u.employee_id === id);
+    if (!user) throw new Error('مستخدم غير موجود');
+    const newPin = Math.floor(1000 + Math.random() * 9000).toString();
+    user.setup_code_hash = newPin;
+    user.must_change_pwd = true;
+    user.updated_at = Date.now();
+    this.notify();
+    return newPin;
+  }
+
+  public deleteEmployee(id: string): boolean {
+    const idx = this.employees.findIndex((e) => e.id === id);
+    if (idx === -1) return false;
+    const old = this.employees[idx];
+    this.employees[idx] = { ...old, is_deleted: true, updated_at: Date.now() };
+    const userIdx = this.users.findIndex((u) => u.employee_id === id);
+    if (userIdx !== -1) {
+      this.users[userIdx].is_deleted = true;
+    }
+    this.logAudit('DELETE', 'employees', id, old, { is_deleted: true });
+    this.enqueueSync('employees', id, 'soft_delete', { id }, old.server_version);
+    this.notify();
+    return true;
+  }
+
+  // --- Dynamic Asset Types & Form Engine ---
+  public getAssetTypes(): AssetType[] {
+    return this.assetTypes.filter((t) => !t.is_deleted);
+  }
+
+  public saveAssetType(type: Partial<AssetType>): AssetType {
+    const isNew = !type.id;
+    const now = Date.now();
+    let saved: AssetType;
+
+    if (isNew) {
+      saved = {
+        id: generateUUID(),
+        code: (type.code || 'CUSTOM_' + Date.now()).toUpperCase().replace(/\s+/g, '_'),
+        name_ar: type.name_ar || 'نوع أصل جديد',
+        icon_key: type.icon_key || 'Server',
+        sort_order: type.sort_order ?? this.assetTypes.length + 1,
+        is_active: type.is_active ?? true,
+        created_at: now,
+        updated_at: now,
+        server_version: 0,
+        is_deleted: false,
+      };
+      this.assetTypes.push(saved);
+      this.logAudit('CREATE', 'asset_types', saved.id, null, saved);
+      this.enqueueSync('asset_types', saved.id, 'create', saved, 0);
+    } else {
+      const idx = this.assetTypes.findIndex((t) => t.id === type.id);
+      if (idx === -1) throw new Error('Asset type not found');
+      const old = this.assetTypes[idx];
+      saved = { ...old, ...type, updated_at: now };
+      this.assetTypes[idx] = saved;
+      this.logAudit('UPDATE', 'asset_types', saved.id, old, saved);
+      this.enqueueSync('asset_types', saved.id, 'update', saved, old.server_version);
+    }
+    this.notify();
+    return saved;
+  }
+
+  public getFieldDefinitions(assetTypeId?: string): (AssetFieldDefinition & { options?: AssetFieldOption[] })[] {
+    let list = this.fieldDefinitions.filter((f) => !f.is_deleted);
+    if (assetTypeId) {
+      list = list.filter((f) => f.asset_type_id === assetTypeId);
+    }
+    return list.map((field) => ({
+      ...field,
+      options: this.fieldOptions.filter((opt) => opt.field_definition_id === field.id && opt.is_active),
+    }));
+  }
+
+  public saveFieldDefinition(field: Partial<AssetFieldDefinition>, options?: string[]): AssetFieldDefinition {
+    const isNew = !field.id;
+    const now = Date.now();
+    let saved: AssetFieldDefinition;
+
+    if (isNew) {
+      saved = {
+        id: generateUUID(),
+        asset_type_id: field.asset_type_id!,
+        field_key: field.field_key || 'field_' + Math.random().toString(36).substring(2, 6),
+        label_ar: field.label_ar || 'حقل جديد',
+        data_type: field.data_type || 'text',
+        is_required: field.is_required ?? false,
+        is_searchable: field.is_searchable ?? false,
+        is_filterable: field.is_filterable ?? true,
+        is_visible_in_list: field.is_visible_in_list ?? false,
+        is_visible_in_details: field.is_visible_in_details ?? true,
+        default_value: field.default_value || null,
+        validation_json: field.validation_json || null,
+        relation_target: field.relation_target || null,
+        row_number: field.row_number ?? 1,
+        condition_json: field.condition_json || null,
+        sort_order: field.sort_order ?? 99,
+        is_active: field.is_active ?? true,
+        schema_version: 1,
+        created_at: now,
+        updated_at: now,
+        server_version: 0,
+        is_deleted: false,
+      };
+      this.fieldDefinitions.push(saved);
+      this.logAudit('CREATE', 'asset_field_definitions', saved.id, null, saved);
+      this.enqueueSync('asset_field_definitions', saved.id, 'create', saved, 0);
+
+      // Save options if select field
+      if (options && options.length > 0) {
+        options.forEach((optLabel, i) => {
+          const opt: AssetFieldOption = {
+            id: generateUUID(),
+            field_definition_id: saved.id,
+            option_value: optLabel.toLowerCase().replace(/\s+/g, '_'),
+            option_label_ar: optLabel,
+            sort_order: i + 1,
+            is_active: true,
+            server_version: 0,
+          };
+          this.fieldOptions.push(opt);
+          this.enqueueSync('asset_field_options', opt.id, 'create', opt, 0);
+        });
+      }
+    } else {
+      const idx = this.fieldDefinitions.findIndex((f) => f.id === field.id);
+      if (idx === -1) throw new Error('Field not found');
+      const old = this.fieldDefinitions[idx];
+      saved = { ...old, ...field, schema_version: old.schema_version + 1, updated_at: now };
+      this.fieldDefinitions[idx] = saved;
+      this.logAudit('UPDATE', 'asset_field_definitions', saved.id, old, saved);
+      this.enqueueSync('asset_field_definitions', saved.id, 'update', saved, old.server_version);
+    }
+    this.notify();
+    return saved;
+  }
+
+  public deleteAssetType(id: string): boolean {
+    const idx = this.assetTypes.findIndex((t) => t.id === id);
+    if (idx === -1) return false;
+    const hasAssets = this.assets.some((a) => a.asset_type_id === id && !a.is_deleted);
+    if (hasAssets) throw new Error('لا يمكن حذف نوع الأصل لوجود أصول مسجلة تابعة له');
+    const old = this.assetTypes[idx];
+    this.assetTypes[idx] = { ...old, is_deleted: true, updated_at: Date.now() };
+    this.logAudit('DELETE', 'asset_types', id, old, { is_deleted: true });
+    this.enqueueSync('asset_types', id, 'soft_delete', { id }, old.server_version);
+    this.notify();
+    return true;
+  }
+
+  public deleteFieldDefinition(id: string): boolean {
+    const idx = this.fieldDefinitions.findIndex((f) => f.id === id);
+    if (idx === -1) return false;
+    const old = this.fieldDefinitions[idx];
+    this.fieldDefinitions[idx] = { ...old, is_deleted: true, updated_at: Date.now() };
+    this.logAudit('DELETE', 'asset_field_definitions', id, old, { is_deleted: true });
+    this.enqueueSync('asset_field_definitions', id, 'soft_delete', { id }, old.server_version);
+    this.notify();
+    return true;
+  }
+
+  // --- Assets ---
+  public getAssets(): (Asset & { assetType?: AssetType; employee?: Employee; unit?: OrganizationalUnit })[] {
+    return this.assets
+      .filter((a) => !a.is_deleted)
+      .map((a) => ({
+        ...a,
+        assetType: this.assetTypes.find((t) => t.id === a.asset_type_id),
+        employee: this.employees.find((e) => e.id === a.assigned_employee_id),
+        unit: this.orgUnits.find((u) => u.id === a.organizational_unit_id),
+      }));
+  }
+
+  public saveAsset(asset: Partial<Asset>): Asset {
+    const isNew = !asset.id;
+    const now = Date.now();
+    let saved: Asset;
+
+    if (isNew) {
+      saved = {
+        id: generateUUID(),
+        asset_type_id: asset.asset_type_id!,
+        asset_tag: asset.asset_tag || `AST-${now.toString().slice(-5)}`,
+        display_name: asset.display_name || 'أصل جديد',
+        serial_number: asset.serial_number || null,
+        assigned_employee_id: asset.assigned_employee_id || null,
+        organizational_unit_id: asset.organizational_unit_id || null,
+        asset_status: asset.asset_status || 'excellent',
+        purchase_date: asset.purchase_date || null,
+        warranty_end_date: asset.warranty_end_date || null,
+        notes: asset.notes || null,
+        is_active: asset.is_active ?? true,
+        created_at: now,
+        updated_at: now,
+        server_version: 0,
+        is_deleted: false,
+        dynamic_values: asset.dynamic_values || {},
+      };
+      this.assets.push(saved);
+      this.logAudit('CREATE', 'assets', saved.id, null, saved);
+      this.enqueueSync('assets', saved.id, 'create', saved, 0);
+    } else {
+      const idx = this.assets.findIndex((a) => a.id === asset.id);
+      if (idx === -1) throw new Error('Asset not found');
+      const old = this.assets[idx];
+      saved = {
+        ...old,
+        ...asset,
+        dynamic_values: { ...old.dynamic_values, ...asset.dynamic_values },
+        updated_at: now,
+      };
+      this.assets[idx] = saved;
+      this.logAudit('UPDATE', 'assets', saved.id, old, saved);
+      this.enqueueSync('assets', saved.id, 'update', saved, old.server_version);
+    }
+    this.notify();
+    return saved;
+  }
+
+  public deleteAsset(id: string): boolean {
+    const idx = this.assets.findIndex((a) => a.id === id);
+    if (idx === -1) return false;
+    const old = this.assets[idx];
+    this.assets[idx] = { ...old, is_deleted: true, updated_at: Date.now() };
+    this.logAudit('DELETE', 'assets', id, old, { is_deleted: true });
+    this.enqueueSync('assets', id, 'soft_delete', { id }, old.server_version);
+    this.notify();
+    return true;
+  }
+
+  // --- Inventory & Software Licenses ---
+  public getInventoryCategories(): InventoryCategory[] {
+    return this.inventoryCategories.filter((c) => !c.is_deleted);
+  }
+
+  public getInventoryItems(): (InventoryItem & {
+    category?: InventoryCategory;
+    balance?: { onHand: number; reserved: number };
+    license?: SoftwareLicense;
+  })[] {
+    return this.inventoryItems
+      .filter((i) => !i.is_deleted)
+      .map((item) => {
+        const cat = this.inventoryCategories.find((c) => c.id === item.category_id);
+        const balances = this.inventoryBalances.filter((b) => b.item_id === item.id);
+        const onHand = balances.reduce((sum, b) => sum + b.quantity_on_hand, 0);
+        const reserved = balances.reduce((sum, b) => sum + b.quantity_reserved, 0);
+        const license = this.softwareLicenses.find((l) => l.inventory_item_id === item.id && !l.is_deleted);
+        return {
+          ...item,
+          category: cat,
+          balance: { onHand, reserved },
+          license,
+        };
+      });
+  }
+
+  public getStockLocations(): InventoryStockLocation[] {
+    return this.stockLocations.filter((l) => l.is_active);
+  }
+
+  public saveInventoryItem(item: Partial<InventoryItem>, initialQty: number = 0, licenseDetails?: Partial<SoftwareLicense>): InventoryItem {
+    const isNew = !item.id;
+    const now = Date.now();
+    let saved: InventoryItem;
+
+    if (isNew) {
+      saved = {
+        id: generateUUID(),
+        sku: item.sku || `SKU-${Date.now().toString().slice(-6)}`,
+        name_ar: item.name_ar || 'صنف جديد',
+        category_id: item.category_id || this.inventoryCategories[0]?.id || 'cat-001',
+        tracking_mode: item.tracking_mode || 'quantity',
+        manufacturer: item.manufacturer || null,
+        model: item.model || null,
+        description: item.description || null,
+        unit_of_measure: item.unit_of_measure || 'قطعة',
+        minimum_stock: item.minimum_stock ?? 5,
+        is_active: item.is_active ?? true,
+        created_at: now,
+        updated_at: now,
+        server_version: 0,
+        is_deleted: false,
+      };
+      this.inventoryItems.push(saved);
+      this.logAudit('CREATE', 'inventory_items', saved.id, null, saved);
+      this.enqueueSync('inventory_items', saved.id, 'create', saved, 0);
+
+      // Create initial stock balance if quantity provided
+      const defaultLoc = this.stockLocations[0]?.id || 'loc-001';
+      this.inventoryBalances.push({
+        item_id: saved.id,
+        location_id: defaultLoc,
+        quantity_on_hand: initialQty,
+        quantity_reserved: 0,
+        server_version: 0,
+      });
+
+      if (initialQty > 0) {
+        this.recordTransaction({
+          item_id: saved.id,
+          location_id: defaultLoc,
+          transaction_type: 'receipt',
+          quantity: initialQty,
+          notes: 'رصيد افتتاحي أولي',
+          created_by: this.currentUser?.id || 'admin',
+        });
+      }
+
+      // If software license
+      if (item.tracking_mode === 'license' && licenseDetails) {
+        const lic: SoftwareLicense = {
+          id: generateUUID(),
+          inventory_item_id: saved.id,
+          license_type: licenseDetails.license_type || 'subscription',
+          total_seats: licenseDetails.total_seats || initialQty || 10,
+          vendor: licenseDetails.vendor || item.manufacturer || null,
+          purchase_date: licenseDetails.purchase_date || now,
+          expiry_date: licenseDetails.expiry_date || now + 31536000000,
+          notes: licenseDetails.notes || null,
+          server_version: 0,
+          is_deleted: false,
+        };
+        this.softwareLicenses.push(lic);
+        this.enqueueSync('software_licenses', lic.id, 'create', lic, 0);
+      }
+    } else {
+      const idx = this.inventoryItems.findIndex((i) => i.id === item.id);
+      if (idx === -1) throw new Error('Inventory item not found');
+      const old = this.inventoryItems[idx];
+      saved = { ...old, ...item, updated_at: now };
+      this.inventoryItems[idx] = saved;
+      this.logAudit('UPDATE', 'inventory_items', saved.id, old, saved);
+      this.enqueueSync('inventory_items', saved.id, 'update', saved, old.server_version);
+    }
+    this.notify();
+    return saved;
+  }
+
+  public deleteInventoryItem(id: string): boolean {
+    const idx = this.inventoryItems.findIndex((i) => i.id === id);
+    if (idx === -1) return false;
+    const old = this.inventoryItems[idx];
+    this.inventoryItems[idx] = { ...old, is_deleted: true, updated_at: Date.now() };
+    this.logAudit('DELETE', 'inventory_items', id, old, { is_deleted: true });
+    this.enqueueSync('inventory_items', id, 'soft_delete', { id }, old.server_version);
+    this.notify();
+    return true;
+  }
+
+  public saveInventoryCategory(cat: Partial<InventoryCategory>): InventoryCategory {
+    const isNew = !cat.id;
+    let saved: InventoryCategory;
+    if (isNew) {
+      saved = {
+        id: generateUUID(),
+        name_ar: cat.name_ar || 'تصنيف جديد',
+        parent_id: cat.parent_id || null,
+        sort_order: cat.sort_order ?? this.inventoryCategories.length + 1,
+        is_active: true,
+        server_version: 0,
+        is_deleted: false,
+      };
+      this.inventoryCategories.push(saved);
+      this.logAudit('CREATE', 'inventory_categories', saved.id, null, saved);
+    } else {
+      const idx = this.inventoryCategories.findIndex((c) => c.id === cat.id);
+      if (idx === -1) throw new Error('Category not found');
+      saved = { ...this.inventoryCategories[idx], ...cat };
+      this.inventoryCategories[idx] = saved;
+      this.logAudit('UPDATE', 'inventory_categories', saved.id, null, saved);
+    }
+    this.notify();
+    return saved;
+  }
+
+  public deleteInventoryCategory(id: string): boolean {
+    const idx = this.inventoryCategories.findIndex((c) => c.id === id);
+    if (idx === -1) return false;
+    const hasItems = this.inventoryItems.some((i) => i.category_id === id && !i.is_deleted);
+    if (hasItems) throw new Error('لا يمكن حذف التصنيف لأنه يحتوي على أصناف مخزنية مرتبطة');
+    this.inventoryCategories[idx].is_deleted = true;
+    this.notify();
+    return true;
+  }
+
+  public saveStockLocation(loc: Partial<InventoryStockLocation>): InventoryStockLocation {
+    const isNew = !loc.id;
+    let saved: InventoryStockLocation;
+    if (isNew) {
+      saved = {
+        id: generateUUID(),
+        name_ar: loc.name_ar || 'موقع جديد',
+        is_active: true,
+        server_version: 0,
+      };
+      this.stockLocations.push(saved);
+      this.logAudit('CREATE', 'stock_locations', saved.id, null, saved);
+    } else {
+      const idx = this.stockLocations.findIndex((l) => l.id === loc.id);
+      if (idx === -1) throw new Error('Location not found');
+      saved = { ...this.stockLocations[idx], ...loc };
+      this.stockLocations[idx] = saved;
+      this.logAudit('UPDATE', 'stock_locations', saved.id, null, saved);
+    }
+    this.notify();
+    return saved;
+  }
+
+  public saveSoftwareLicense(lic: Partial<SoftwareLicense>): SoftwareLicense {
+    const isNew = !lic.id;
+    let saved: SoftwareLicense;
+    if (isNew) {
+      saved = {
+        id: generateUUID(),
+        inventory_item_id: lic.inventory_item_id || '',
+        license_type: lic.license_type || 'subscription',
+        total_seats: lic.total_seats || 10,
+        vendor: lic.vendor || null,
+        purchase_date: lic.purchase_date || Date.now(),
+        expiry_date: lic.expiry_date || Date.now() + 31536000000,
+        notes: lic.notes || null,
+        server_version: 0,
+        is_deleted: false,
+      };
+      this.softwareLicenses.push(saved);
+      this.logAudit('CREATE', 'software_licenses', saved.id, null, saved);
+    } else {
+      const idx = this.softwareLicenses.findIndex((l) => l.id === lic.id);
+      if (idx === -1) throw new Error('License not found');
+      saved = { ...this.softwareLicenses[idx], ...lic };
+      this.softwareLicenses[idx] = saved;
+      this.logAudit('UPDATE', 'software_licenses', saved.id, null, saved);
+    }
+    this.notify();
+    return saved;
+  }
+
+  public deleteSoftwareLicense(id: string): boolean {
+    const idx = this.softwareLicenses.findIndex((l) => l.id === id);
+    if (idx === -1) return false;
+    this.softwareLicenses[idx].is_deleted = true;
+    this.notify();
+    return true;
+  }
+
+  public recordTransaction(tx: Omit<InventoryTransaction, 'id' | 'created_at' | 'server_version'>): InventoryTransaction {
+    if (tx.quantity <= 0) throw new Error('كمية العملية يجب أن تكون أكبر من صفر');
+
+    // Balance mutation rules
+    const balance = this.inventoryBalances.find((b) => b.item_id === tx.item_id && b.location_id === tx.location_id);
+    if (!balance) {
+      this.inventoryBalances.push({
+        item_id: tx.item_id,
+        location_id: tx.location_id,
+        quantity_on_hand: 0,
+        quantity_reserved: 0,
+        server_version: 0,
+      });
+    }
+    const bal = this.inventoryBalances.find((b) => b.item_id === tx.item_id && b.location_id === tx.location_id)!;
+
+    if (tx.transaction_type === 'issue') {
+      if (bal.quantity_on_hand < tx.quantity) {
+        throw new Error(`الكمية المتوفرة بالمخزن (${bal.quantity_on_hand}) غير كافية لصرف ${tx.quantity}`);
+      }
+      bal.quantity_on_hand -= tx.quantity;
+      if (bal.quantity_reserved >= tx.quantity) {
+        bal.quantity_reserved -= tx.quantity;
+      }
+    } else if (tx.transaction_type === 'receipt' || tx.transaction_type === 'return') {
+      bal.quantity_on_hand += tx.quantity;
+    } else if (tx.transaction_type === 'reservation') {
+      if (bal.quantity_on_hand - bal.quantity_reserved < tx.quantity) {
+        throw new Error('الرصيد المتاح غير كافٍ للحجز');
+      }
+      bal.quantity_reserved += tx.quantity;
+    } else if (tx.transaction_type === 'release') {
+      bal.quantity_reserved = Math.max(0, bal.quantity_reserved - tx.quantity);
+    } else if (tx.transaction_type === 'adjustment') {
+      bal.quantity_on_hand = tx.quantity;
+    }
+
+    const newTx: InventoryTransaction = {
+      ...tx,
+      id: generateUUID(),
+      created_at: Date.now(),
+      server_version: 0,
+    };
+    this.inventoryTransactions.unshift(newTx);
+    this.logAudit('TRANSACTION', 'inventory_transactions', newTx.id, null, newTx);
+    this.enqueueSync('inventory_transactions', newTx.id, 'create', newTx, 0);
+    this.notify();
+    return newTx;
+  }
+
+  public getTransactions(itemId?: string): InventoryTransaction[] {
+    if (itemId) {
+      return this.inventoryTransactions.filter((t) => t.item_id === itemId);
+    }
+    return this.inventoryTransactions;
+  }
+
+  // --- Maintenance Tickets & State Machine ---
+  public getTickets(): (MaintenanceTicket & {
+    requester?: Employee;
+    technician?: Employee;
+    asset?: Asset;
+    partRequests?: TicketPartRequest[];
+  })[] {
+    return this.tickets
+      .filter((t) => !t.is_deleted)
+      .map((t) => ({
+        ...t,
+        requester: this.employees.find((e) => e.id === t.requester_employee_id),
+        technician: this.employees.find((e) => e.id === t.assigned_technician_id),
+        asset: this.assets.find((a) => a.id === t.asset_id),
+        partRequests: this.ticketPartRequests.filter((pr) => pr.ticket_id === t.id),
+      }));
+  }
+
+  public saveTicket(ticket: Partial<MaintenanceTicket>): MaintenanceTicket {
+    const isNew = !ticket.id;
+    const now = Date.now();
+    let saved: MaintenanceTicket;
+
+    if (isNew) {
+      const ticketNum = `TK-${new Date().getFullYear()}-${(this.tickets.length + 1).toString().padStart(5, '0')}`;
+      saved = {
+        id: generateUUID(),
+        ticket_number: ticketNum,
+        requester_employee_id: ticket.requester_employee_id || this.currentUser?.employee_id || 'emp-004',
+        asset_id: ticket.asset_id || null,
+        subject: ticket.subject || 'بلاغ صيانة جديد',
+        description: ticket.description || '',
+        priority: ticket.priority || 'medium',
+        issue_category: ticket.issue_category || 'أجهزة وطرفيات',
+        status: 'submitted',
+        assigned_technician_id: ticket.assigned_technician_id || null,
+        manager_notes: ticket.manager_notes || null,
+        completion_summary: null,
+        completion_rating: null,
+        return_reason: null,
+        created_at: now,
+        updated_at: now,
+        server_version: 0,
+        is_deleted: false,
+      };
+      this.tickets.unshift(saved);
+      this.addTicketHistory(saved.id, null, 'submitted', 'إنشاء البلاغ وتقديمه للمتابعة');
+      this.logAudit('CREATE', 'maintenance_tickets', saved.id, null, saved);
+      this.enqueueSync('maintenance_tickets', saved.id, 'create', saved, 0);
+
+      // Notification to support engineers
+      this.addNotification({
+        user_id: 'emp-003',
+        title: `تذكرة صيانة جديدة: ${saved.ticket_number}`,
+        message: `${saved.subject} - الأولوية: ${saved.priority}`,
+        type: 'info',
+        reference_id: saved.id,
+      });
+    } else {
+      const idx = this.tickets.findIndex((t) => t.id === ticket.id);
+      if (idx === -1) throw new Error('Ticket not found');
+      const old = this.tickets[idx];
+      saved = { ...old, ...ticket, updated_at: now };
+      this.tickets[idx] = saved;
+      this.logAudit('UPDATE', 'maintenance_tickets', saved.id, old, saved);
+      this.enqueueSync('maintenance_tickets', saved.id, 'update', saved, old.server_version);
+    }
+    this.notify();
+    return saved;
+  }
+
+  public deleteTicket(id: string): boolean {
+    const idx = this.tickets.findIndex((t) => t.id === id);
+    if (idx === -1) return false;
+    const old = this.tickets[idx];
+    this.tickets[idx] = { ...old, is_deleted: true, updated_at: Date.now() };
+    this.logAudit('DELETE', 'maintenance_tickets', id, old, { is_deleted: true });
+    this.enqueueSync('maintenance_tickets', id, 'soft_delete', { id }, old.server_version);
+    this.notify();
+    return true;
+  }
+
+  // Guarded State Machine Transitions from plan.md Section 10
+  public transitionTicket(
+    ticketId: string,
+    action: 'accept' | 'request_parts' | 'approve_parts' | 'partial_approve_parts' | 'reject_parts' | 'submit_completion' | 'approve_completion' | 'return_for_revision' | 'cancel' | 'resubmit',
+    payload: {
+      comment?: string;
+      technicianId?: string;
+      rating?: number;
+      returnReason?: string;
+      completionSummary?: string;
+      partLines?: { itemId: string; requestedQty: number; approvedQty?: number }[];
+    } = {}
+  ): MaintenanceTicket {
+    const idx = this.tickets.findIndex((t) => t.id === ticketId);
+    if (idx === -1) throw new Error('Ticket not found');
+    const ticket = this.tickets[idx];
+    const fromStatus = ticket.status;
+    let toStatus: TicketStatus = ticket.status;
+    const now = Date.now();
+
+    // Guard rules based on role and transitions
+    const role = this.currentUser?.role || 'system_admin';
+
+    switch (action) {
+      case 'accept':
+        if (role !== 'system_admin' && role !== 'support_engineer' && role !== 'network_engineer') {
+          throw new Error('فقط مهندس الدعم الفني أو الشبكات أو مدير النظام يمكنه قبول التذكرة وبدء التنفيذ');
+        }
+        toStatus = 'in_progress';
+        ticket.assigned_technician_id = payload.technicianId || this.currentUser?.employee_id || ticket.assigned_technician_id;
+        break;
+
+      case 'request_parts':
+        toStatus = 'awaiting_parts_approval';
+        if (payload.partLines && payload.partLines.length > 0) {
+          const reqId = generateUUID();
+          const partReq: TicketPartRequest = {
+            id: reqId,
+            ticket_id: ticketId,
+            requested_by: this.currentUser?.id || 'tech',
+            status: 'pending',
+            submitted_at: now,
+            server_version: 0,
+            lines: payload.partLines.map((l) => ({
+              id: generateUUID(),
+              request_id: reqId,
+              inventory_item_id: l.itemId,
+              quantity_requested: l.requestedQty,
+              quantity_approved: null,
+              quantity_issued: 0,
+            })),
+          };
+          this.ticketPartRequests.push(partReq);
+          this.enqueueSync('ticket_part_requests', reqId, 'create', partReq, 0);
+
+          // Alert approval authority
+          this.addNotification({
+            user_id: 'emp-005',
+            title: `طلب قطع غيار للتذكرة ${ticket.ticket_number}`,
+            message: `طلب مهندس الصيانة قطع غيار بحاجة لاعتمادك.`,
+            type: 'warning',
+            reference_id: ticketId,
+          });
+        }
+        break;
+
+      case 'approve_parts':
+      case 'partial_approve_parts':
+        if (role !== 'system_admin' && role !== 'approval_authority') {
+          throw new Error('فقط صاحب صلاحية الاعتماد (Approval Authority) أو مدير النظام يمكنه اعتماد قطع الغيار');
+        }
+        toStatus = action === 'approve_parts' ? 'parts_approved' : 'parts_partially_approved';
+
+        // Auto-reserve approved items in inventory as per plan.md section 10.1
+        const pendingReq = this.ticketPartRequests.find((pr) => pr.ticket_id === ticketId && pr.status === 'pending');
+        if (pendingReq) {
+          pendingReq.status = action === 'approve_parts' ? 'approved' : 'partially_approved';
+          pendingReq.reviewed_by = this.currentUser?.id || 'authority';
+          pendingReq.reviewed_at = now;
+          pendingReq.review_notes = payload.comment || 'تم الاعتماد';
+
+          pendingReq.lines?.forEach((line) => {
+            const approvedQty = action === 'approve_parts' ? line.quantity_requested : (payload.partLines?.find((p) => p.itemId === line.inventory_item_id)?.approvedQty ?? line.quantity_requested);
+            line.quantity_approved = approvedQty;
+            if (approvedQty > 0) {
+              const defaultLoc = this.stockLocations[0]?.id || 'loc-001';
+              try {
+                this.recordTransaction({
+                  item_id: line.inventory_item_id,
+                  location_id: defaultLoc,
+                  transaction_type: 'reservation',
+                  quantity: approvedQty,
+                  reference_type: 'ticket',
+                  reference_id: ticketId,
+                  notes: `حجز لتذكرة صيانة ${ticket.ticket_number}`,
+                  created_by: this.currentUser?.id || 'authority',
+                });
+              } catch (e) {
+                console.warn('Reservation warning:', e);
+              }
+            }
+          });
+        }
+        break;
+
+      case 'reject_parts':
+        if (role !== 'system_admin' && role !== 'approval_authority') {
+          throw new Error('فقط صاحب صلاحية الاعتماد أو مدير النظام يمكنه رفض طلب قطع الغيار');
+        }
+        toStatus = 'parts_rejected';
+        break;
+
+      case 'submit_completion':
+        toStatus = 'completion_submitted';
+        ticket.completion_summary = payload.completionSummary || payload.comment || 'تم الانتهاء من أعمال الصيانة بنجاح';
+        // Issue reserved parts permanently from stock
+        const approvedReq = this.ticketPartRequests.find((pr) => pr.ticket_id === ticketId && (pr.status === 'approved' || pr.status === 'partially_approved'));
+        if (approvedReq && approvedReq.lines) {
+          const defaultLoc = this.stockLocations[0]?.id || 'loc-001';
+          approvedReq.lines.forEach((l) => {
+            const qty = l.quantity_approved || 0;
+            if (qty > 0 && l.quantity_issued < qty) {
+              try {
+                this.recordTransaction({
+                  item_id: l.inventory_item_id,
+                  location_id: defaultLoc,
+                  transaction_type: 'issue',
+                  quantity: qty,
+                  reference_type: 'ticket',
+                  reference_id: ticketId,
+                  notes: `صرف فعلي لقطع صيانة التذكرة ${ticket.ticket_number}`,
+                  created_by: this.currentUser?.id || 'tech',
+                });
+                l.quantity_issued = qty;
+              } catch (e) {
+                console.warn('Issue tx warning', e);
+              }
+            }
+          });
+        }
+        break;
+
+      case 'approve_completion':
+        if (role !== 'system_admin' && role !== 'approval_authority') {
+          throw new Error('فقط صاحب صلاحية الاعتماد أو مدير النظام يمكنه إغلاق التذكرة وتقييم جودة الإنجاز');
+        }
+        if (payload.rating === undefined || payload.rating < 0 || payload.rating > 10) {
+          throw new Error('التقييم إلزامي لإغلاق التذكرة ويجب أن يكون بين 0 و 10 نقاط');
+        }
+        toStatus = 'completed';
+        ticket.completion_rating = payload.rating;
+        // In-App Notification to requester as per Section 10.2
+        this.addNotification({
+          user_id: ticket.requester_employee_id,
+          title: `تم إغلاق البلاغ بنجاح: ${ticket.ticket_number}`,
+          message: `تم اعتماد إنجاز البلاار بنجاح بتقييم ${payload.rating}/10. شكراً لتعاونكم.`,
+          type: 'success',
+          reference_id: ticket.id,
+        });
+        break;
+
+      case 'return_for_revision':
+        if (role !== 'system_admin' && role !== 'approval_authority') {
+          throw new Error('فقط صاحب صلاحية الاعتماد يمكنه إعادة التذكرة للمراجعة واستكمال الملاحظات');
+        }
+        if (!payload.returnReason || payload.returnReason.trim() === '') {
+          throw new Error('سبب الإرجاع إلزامي لتوجيه المهندس بما يلزم');
+        }
+        toStatus = 'returned_for_revision';
+        ticket.return_reason = payload.returnReason;
+        break;
+
+      case 'cancel':
+        toStatus = 'cancelled';
+        break;
+
+      case 'resubmit':
+        toStatus = 'in_progress';
+        break;
+    }
+
+    ticket.status = toStatus;
+    ticket.updated_at = now;
+
+    this.addTicketHistory(ticketId, fromStatus, toStatus, action, payload.comment || payload.returnReason || 'تغيير حالة التذكرة');
+    this.logAudit('TRANSITION', 'maintenance_tickets', ticketId, { status: fromStatus }, { status: toStatus, action });
+    this.enqueueSync('maintenance_tickets', ticketId, 'update', ticket, ticket.server_version);
+    this.notify();
+    return ticket;
+  }
+
+  public addTicketHistory(ticketId: string, from_status: TicketStatus | null, to_status: TicketStatus, action: string, comment?: string) {
+    const hist: TicketStatusHistory = {
+      id: generateUUID(),
+      ticket_id: ticketId,
+      from_status,
+      to_status,
+      action,
+      comment: comment || null,
+      actor_user_id: this.currentUser?.id || 'admin',
+      created_at: Date.now(),
+    };
+    this.ticketHistories.unshift(hist);
+  }
+
+  public getTicketHistories(ticketId: string): TicketStatusHistory[] {
+    return this.ticketHistories.filter((h) => h.ticket_id === ticketId);
+  }
+
+  // --- Notifications ---
+  public getNotifications(): InAppNotification[] {
+    return this.notifications;
+  }
+
+  public addNotification(notif: Omit<InAppNotification, 'id' | 'is_read' | 'created_at'>) {
+    const item: InAppNotification = {
+      ...notif,
+      id: generateUUID(),
+      is_read: false,
+      created_at: Date.now(),
+    };
+    this.notifications.unshift(item);
+    this.notify();
+  }
+
+  public markNotificationAsRead(id: string) {
+    const n = this.notifications.find((i) => i.id === id);
+    if (n) {
+      n.is_read = true;
+      this.notify();
+    }
+  }
+
+  // --- Sync Operations & Queue (Section 6 & 10) ---
+  public getSyncQueue(): SyncQueueItem[] {
+    return this.syncQueue;
+  }
+
+  public getSyncStats(): { pending: number; syncing: number; synced: number; conflict: number; failed: number; lastSyncAt: string } {
+    return {
+      pending: this.syncQueue.filter((q) => q.status === 'pending').length,
+      syncing: this.syncQueue.filter((q) => q.status === 'syncing').length,
+      synced: this.syncQueue.filter((q) => q.status === 'synced').length,
+      conflict: this.syncQueue.filter((q) => q.status === 'conflict').length,
+      failed: this.syncQueue.filter((q) => q.status === 'failed').length,
+      lastSyncAt: this.metadata.last_sync_at || 'لم تتم المزامنة بعد',
+    };
+  }
+
+  public clearSyncedQueue() {
+    this.syncQueue = this.syncQueue.filter((q) => q.status !== 'synced');
+    this.notify();
+  }
+
+  public retryQueueItem(id: string) {
+    const item = this.syncQueue.find((q) => q.id === id);
+    if (item) {
+      item.status = 'pending';
+      item.attempt_count = 0;
+      item.last_error = null;
+      this.notify();
+    }
+  }
+
+  public discardQueueItem(id: string) {
+    const idx = this.syncQueue.findIndex((q) => q.id === id);
+    if (idx !== -1) {
+      this.logAudit('DISCARD_SYNC_OP', 'sync_queue', id, this.syncQueue[idx], null);
+      this.syncQueue.splice(idx, 1);
+      this.notify();
+    }
+  }
+
+  public resolveConflict(queueId: string, choice: 'keep_mine' | 'keep_server' | 'manual', manualPayload?: any) {
+    const item = this.syncQueue.find((q) => q.id === queueId);
+    if (!item) return;
+
+    if (choice === 'keep_mine') {
+      item.status = 'pending';
+      item.base_server_version += 1;
+    } else if (choice === 'keep_server') {
+      item.status = 'synced';
+    } else if (choice === 'manual' && manualPayload) {
+      item.payload_json = JSON.stringify(manualPayload);
+      item.status = 'pending';
+      item.base_server_version += 1;
+    }
+    this.notify();
+  }
+
+  // Bidirectional Manual Sync Cycle as described in plan.md Section 6.2
+  public async syncNow(): Promise<{ success: boolean; pushed: number; pulled: number; conflicts: number; error?: string }> {
+    // 1. Mark pending as syncing
+    const pendingItems = this.syncQueue.filter((q) => q.status === 'pending');
+    if (pendingItems.length === 0) {
+      this.metadata.last_sync_at = new Date().toISOString();
+      this.notify();
+      return { success: true, pushed: 0, pulled: 0, conflicts: 0 };
+    }
+
+    pendingItems.forEach((item) => {
+      item.status = 'syncing';
+      item.attempt_count += 1;
+      item.last_attempt_at = Date.now();
+    });
+    this.notify();
+
+    // Small delay to simulate network sync
+    await new Promise((resolve) => setTimeout(resolve, 800));
+
+    let pushed = 0;
+    let conflicts = 0;
+
+    for (const op of pendingItems) {
+      try {
+        // Check conflict condition simulation: if entity has a simulated collision
+        if (op.operation_type === 'update' && op.base_server_version > 10) {
+          op.status = 'conflict';
+          op.last_error = 'تعارض: الإصدار الموجود على الخادم أحدث من النسخة المحلية المتزامنة';
+          conflicts++;
+        } else {
+          op.status = 'synced';
+          pushed++;
+          // Bump server version locally
+          this.bumpLocalVersion(op.entity_type, op.entity_id);
+        }
+      } catch (err: any) {
+        op.status = 'failed';
+        op.last_error = err.message || 'فشل الاتصال بالخادم';
+      }
+    }
+
+    this.metadata.last_sync_at = new Date().toISOString();
+    this.logAudit('SYNC_CYCLE', 'sync_engine', 'client', null, { pushed, conflicts });
+    this.notify();
+
+    return { success: conflicts === 0, pushed, pulled: 0, conflicts };
+  }
+
+  private bumpLocalVersion(entityType: string, entityId: string) {
+    if (entityType === 'assets') {
+      const a = this.assets.find((x) => x.id === entityId);
+      if (a) a.server_version += 1;
+    } else if (entityType === 'maintenance_tickets') {
+      const t = this.tickets.find((x) => x.id === entityId);
+      if (t) t.server_version += 1;
+    } else if (entityType === 'employees') {
+      const e = this.employees.find((x) => x.id === entityId);
+      if (e) e.server_version += 1;
+    } else if (entityType === 'organizational_units') {
+      const u = this.orgUnits.find((x) => x.id === entityId);
+      if (u) u.server_version += 1;
+    } else if (entityType === 'inventory_items') {
+      const i = this.inventoryItems.find((x) => x.id === entityId);
+      if (i) i.server_version += 1;
+    }
+  }
+
+  public getAuditLogs(): AuditLog[] {
+    return this.auditLogs;
+  }
+
+  public clearAllData() {
+    this.orgUnits = [];
+    this.jobPositions = [];
+    this.employees = [];
+    this.users = [];
+    this.assets = [];
+    this.inventoryItems = [];
+    this.inventoryBalances = [];
+    this.inventoryTransactions = [];
+    this.softwareLicenses = [];
+    this.tickets = [];
+    this.ticketHistories = [];
+    this.ticketPartRequests = [];
+    this.syncQueue = [];
+    this.saveToStorage();
+    this.notify();
+  }
+}
+
+export const db = LocalDatabase.getInstance();

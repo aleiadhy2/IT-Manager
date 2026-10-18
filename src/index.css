@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --color-primary-blue: #4A90D9;
+    --color-primary-blue-light: #D6E8FA;
+    --color-accent-purple: #B8A9E8;
+    --color-accent-purple-light: #EDE6FA;
+    --color-accent-pink: #F4A0B5;
+    --color-accent-pink-light: #FDE8EF;
+    --color-accent-green: #7BC67E;
+    --color-accent-green-light: #E0F5E1;
+    --color-accent-orange: #F4A261;
+    --color-accent-orange-light: #FDEBD0;
+    --color-accent-yellow: #FFD93D;
+    --color-accent-yellow-light: #FFF8DC;
+    --color-text-primary: #1A1A2E;
+    --color-text-secondary: #4A4A5A;
+    --color-text-tertiary: #8E8E93;
+  }
+
+  body {
+    font-family: 'Cairo', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    color: #1A1A2E;
+    background: linear-gradient(135deg, #E8F0FE 0%, #F0E6FA 50%, #FDE8F0 100%);
+    min-height: 100vh;
+  }
+}
+
+/* Glassmorphism helpers following Design System */
+.glass-card-t1 {
+  background-color: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow: 0 8px 24px -4px rgba(26, 26, 46, 0.06);
+}
+
+.glass-card-t2 {
+  background-color: rgba(255, 255, 255, 0.75);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  box-shadow: 0 10px 28px -6px rgba(26, 26, 46, 0.08);
+}
+
+.glass-tag-t3 {
+  background-color: rgba(255, 255, 255, 0.55);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+}
+
+.glass-button-t4 {
+  background-color: rgba(255, 255, 255, 0.65);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  transition: all 0.2s ease-out;
+}
+
+.glass-button-t4:hover {
+  background-color: rgba(255, 255, 255, 0.85);
+  border-color: rgba(255, 255, 255, 0.8);
+  box-shadow: 0 4px 12px rgba(74, 144, 217, 0.15);
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(142, 142, 147, 0.3);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(142, 142, 147, 0.5);
+}
