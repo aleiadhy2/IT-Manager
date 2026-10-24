@@ -60,6 +60,8 @@ export interface User {
   id: string; // matches employee.id
   employee_id: string;
   role: UserRole;
+  can_create_assets?: boolean; // Grants adding new assets and editing newly entered unsynced assets
+  can_edit_existing_assets?: boolean; // Grants editing existing stored assets
   setup_code_hash?: string | null; // Argon2 / SHA-256 for setup code
   setup_expires_at?: number | null;
   failed_attempts: number;
@@ -153,6 +155,8 @@ export interface Asset {
   purchase_date?: number | null;
   warranty_end_date?: number | null;
   notes?: string | null;
+  created_by_user_id?: string | null; // Tracks which user registered this asset
+  is_synced?: boolean; // True once synced to cloud Firestore
   is_active: boolean;
   created_at: number;
   updated_at: number;
@@ -390,4 +394,70 @@ export interface InAppNotification {
   is_read: boolean;
   reference_id?: string | null;
   created_at: number;
+}
+
+export type InvoiceCurrency = 'يمني' | 'سعودي' | 'دولار';
+export type InvoiceStatus = 'إدخال أولي' | 'معتمدة' | 'ملغية';
+
+export interface InventorySupplyInvoiceItem {
+  id: string;
+  invoice_id: string;
+  inventory_item_id: string;
+  unit_price: number;
+  quantity: number;
+  notes?: string | null;
+}
+
+export interface InventorySupplyInvoice {
+  id: string;
+  invoice_number: string;
+  invoice_date: number;
+  supplier: string;
+  paid_amount: number;
+  total_amount: number;
+  currency: InvoiceCurrency;
+  responsible_employee_id: string;
+  status: InvoiceStatus;
+  official_request_id?: string | null;
+  notes?: string | null;
+  created_at: number;
+  updated_at?: number;
+  items?: InventorySupplyInvoiceItem[];
+}
+
+export type OfficialRequestType = 'قطع غيار' | 'برمجيات' | 'أجهزة' | 'أخرى';
+export type OfficialRequestStatus = 'مسودة' | 'تم التقديم' | 'اعتماد' | 'ارجاع' | 'مؤجل' | 'مكتمل';
+
+export interface OfficialRequestItem {
+  id: string;
+  request_id: string;
+  item_description: string;
+  quantity: number;
+  notes?: string | null;
+}
+
+export interface OfficialRequest {
+  id: string;
+  request_number: string;
+  request_date: number;
+  submitted_to_employee_id: string;
+  request_type: OfficialRequestType;
+  status: OfficialRequestStatus;
+  status_notes?: string | null;
+  general_notes?: string | null;
+  created_at: number;
+  updated_at: number;
+  lines?: OfficialRequestItem[];
+}
+
+export type MasterItemType = 'قطع غيار' | 'برمجيات' | 'أجهزة';
+
+export interface ItemCatalog {
+  id: string;
+  name: string;
+  item_type: MasterItemType;
+  notes?: string | null;
+  is_active: boolean;
+  created_at: number;
+  updated_at: number;
 }

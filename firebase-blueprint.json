@@ -1,0 +1,151 @@
+{
+  "entities": {
+    "OrganizationalUnit": {
+      "title": "Organizational Unit",
+      "description": "An organizational unit or department.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "parent_unit_id": { "type": "string" },
+        "unit_type": { "type": "string" },
+        "is_active": { "type": "boolean" }
+      },
+      "required": ["id", "name", "unit_type", "is_active"]
+    },
+    "JobPosition": {
+      "title": "Job Position",
+      "description": "A job title or position definition.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "job_type": { "type": "string" },
+        "is_active": { "type": "boolean" }
+      },
+      "required": ["id", "name", "job_type", "is_active"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "An employee record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "full_name": { "type": "string" },
+        "phone_number": { "type": "string" },
+        "employee_code": { "type": "string" },
+        "is_active": { "type": "boolean" }
+      },
+      "required": ["id", "full_name", "phone_number", "employee_code", "is_active"]
+    },
+    "User": {
+      "title": "User",
+      "description": "A system user associated with an employee.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "employee_id": { "type": "string" },
+        "role": { "type": "string" }
+      },
+      "required": ["id", "employee_id", "role"]
+    },
+    "AssetType": {
+      "title": "Asset Type",
+      "description": "Definition of an asset class or category.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "code": { "type": "string" },
+        "name_ar": { "type": "string" },
+        "icon_key": { "type": "string" }
+      },
+      "required": ["id", "code", "name_ar"]
+    },
+    "Asset": {
+      "title": "Asset",
+      "description": "A technical asset.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "asset_type_id": { "type": "string" },
+        "asset_tag": { "type": "string" },
+        "display_name": { "type": "string" },
+        "asset_status": { "type": "string" }
+      },
+      "required": ["id", "asset_type_id", "asset_tag", "display_name", "asset_status"]
+    },
+    "MaintenanceTicket": {
+      "title": "Maintenance Ticket",
+      "description": "A support ticket for maintenance.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "ticket_number": { "type": "string" },
+        "title": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["id", "ticket_number", "title", "status"]
+    },
+    "InventoryItem": {
+      "title": "Inventory Item",
+      "description": "A spare part or inventory hardware item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "item_name": { "type": "string" },
+        "item_code": { "type": "string" },
+        "unit_of_measure": { "type": "string" }
+      },
+      "required": ["id", "item_name", "item_code"]
+    },
+    "SystemMetadata": {
+      "title": "System Metadata",
+      "description": "System metadata and sync state tracking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "last_sync_at": { "type": "string" },
+        "device_id": { "type": "string" }
+      },
+      "required": ["id"]
+    }
+  },
+  "firestore": {
+    "/organizational_units/{unitId}": {
+      "schema": "OrganizationalUnit",
+      "description": "Organizational units collection."
+    },
+    "/job_positions/{positionId}": {
+      "schema": "JobPosition",
+      "description": "Job positions collection."
+    },
+    "/employees/{employeeId}": {
+      "schema": "Employee",
+      "description": "Employees collection."
+    },
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Users collection."
+    },
+    "/asset_types/{typeId}": {
+      "schema": "AssetType",
+      "description": "Dynamic asset types collection."
+    },
+    "/assets/{assetId}": {
+      "schema": "Asset",
+      "description": "Hardware and software assets collection."
+    },
+    "/maintenance_tickets/{ticketId}": {
+      "schema": "MaintenanceTicket",
+      "description": "Maintenance tickets collection."
+    },
+    "/inventory_items/{itemId}": {
+      "schema": "InventoryItem",
+      "description": "Inventory items collection."
+    },
+    "/system_metadata/{metaId}": {
+      "schema": "SystemMetadata",
+      "description": "System sync metadata collection."
+    }
+  }
+}

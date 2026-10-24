@@ -14,9 +14,13 @@ import {
   ArrowRight,
   X,
   History,
+  Cloud,
+  UploadCloud,
+  Server,
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { AuditLog, SyncQueueItem, SyncStatus } from '../types';
+import { syncUserDataToFirestore, UserDataSyncResult, ROLE_LABELS } from '../services/firestoreSync';
 
 interface SyncDashboardViewProps {
   onSyncNow: () => void;
@@ -24,10 +28,38 @@ interface SyncDashboardViewProps {
 }
 
 export const SyncDashboardView: React.FC<SyncDashboardViewProps> = ({ onSyncNow, isSyncing }) => {
+  const currentUser = db.getCurrentUser();
+  const currentRole = currentUser?.role || 'system_admin';
+  const roleLabel = ROLE_LABELS[currentRole] || currentRole;
+
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [selectedConflictItem, setSelectedConflictItem] = useState<SyncQueueItem | null>(null);
   const [manualPayloadText, setManualPayloadText] = useState('');
   const [activeTab, setActiveTab] = useState<'queue' | 'audit'>('queue');
+  const [isMigrating, setIsMigrating] = useState(false);
+  const [migrationResult, setMigrationResult] = useState<UserDataSyncResult | null>(null);
+
+  const handleRunMigration = async () => {
+    setIsMigrating(true);
+    setMigrationResult(null);
+    try {
+      const res = await syncUserDataToFirestore();
+      setMigrationResult(res);
+    } catch (e: any) {
+      setMigrationResult({
+        success: false,
+        totalDocuments: 0,
+        totalCollections: 0,
+        details: {},
+        userRole: currentRole,
+        userRoleLabel: roleLabel,
+        userName: currentUser?.employee?.full_name || 'المستخدم',
+        error: e.message || 'فشل ترحيل ومزامنة البيانات',
+      });
+    } finally {
+      setIsMigrating(false);
+    }
+  };
 
   const syncQueue = db.getSyncQueue();
   const syncStats = db.getSyncStats();
@@ -89,6 +121,102 @@ export const SyncDashboardView: React.FC<SyncDashboardViewProps> = ({ onSyncNow,
             <span>{isSyncing ? 'جاري تنفيذ دورة المزامنة...' : 'مزامنة الآن (Sync Now)'}</span>
           </button>
         </div>
+      </div>
+
+      {/* Cloud Firestore User Data Synchronization Banner */}
+      <div className="glass-card-t1 rounded-3xl p-5 border border-blue-200/80 bg-gradient-to-r from-blue-50/80 via-indigo-50/60 to-purple-50/80 shadow-sm space-y-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20">
+              <Cloud className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-extrabold text-[#1A1A2E]">
+                  ترحيل ومزامنة بيانات المستخدم سحابياً (Cloud Data Sync)
+                </h3>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-700 border border-blue-200">
+                  صلاحية: {roleLabel}
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  Firestore متصل
+                </span>
+              </div>
+              <p className="text-xs text-[#4A4A5A] mt-1">
+                ترحيل ومزامنة السجلات والبيانات التابعة لحسابك وصلاحيتك الحالية فقط (بيانات حقيقية فقط - دون المساس بهيكل الجداول Schema).
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={handleRunMigration}
+              disabled={isMigrating}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold shadow-md shadow-indigo-500/20 transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+              title="ترحيل ومزامنة البيانات الخاصة بك فقط إلى Firestore"
+            >
+              <UploadCloud className={`w-4 h-4 ${isMigrating ? 'animate-bounce' : ''}`} />
+              <span>{isMigrating ? 'جاري ترحيل ومزامنة بياناتك...' : 'ترحيل ومزامنة بياناتي (Sync My Data)'}</span>
+            </button>
+          </div>
+        </div>
+
+        {migrationResult && (
+          <div
+            className={`p-4 rounded-2xl text-xs space-y-2 border ${
+              migrationResult.success
+                ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                : 'bg-rose-50 text-rose-900 border-rose-200'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-bold">
+                {migrationResult.success ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+                )}
+                <span>
+                  {migrationResult.success
+                    ? `تم بنجاح ترحيل ومزامنة بياناتك الخاصة (${migrationResult.totalDocuments} سجل بيانات) إلى قاعدة البيانات السحابية Firestore بصلاحية (${migrationResult.userRoleLabel})!`
+                    : `خطأ أثناء ترحيل البيانات: ${migrationResult.error}`}
+                </span>
+              </div>
+              <button
+                onClick={() => setMigrationResult(null)}
+                className="p-1 hover:bg-black/5 rounded-lg cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {migrationResult.success && (
+              <div className="pt-1 border-t border-emerald-200/60">
+                <div className="flex items-center justify-between text-[11px] mb-1.5 text-emerald-800">
+                  <span>تفاصيل السجلات المُرحّلة لحسابك (Data-Only Sync):</span>
+                  <span className="font-semibold text-emerald-700">لا يتم ترحيل أو تعديل هياكل الجداول (Schema)</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {Object.entries(migrationResult.details || {}).map(([label, count]) => (
+                    <span
+                      key={label}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/90 border border-emerald-200 text-emerald-800 font-bold text-[11px]"
+                    >
+                      <span>{label}:</span>
+                      <span className="font-mono text-emerald-900">{count}</span>
+                    </span>
+                  ))}
+                  {migrationResult.totalDocuments === 0 && (
+                    <span className="text-[11px] text-emerald-700 italic">
+                      لا توجد سجلات جديدة خاصة بهذا الحساب تحتاج للمزامنة حالياً.
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* METRIC COUNTERS (Section 6.6) */}

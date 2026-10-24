@@ -13,6 +13,7 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { db } from '../data/localDb';
+import { Employee, User } from '../types';
 
 interface LoginViewProps {
   onLoginSuccess: () => void;
@@ -26,6 +27,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   // Flow steps: 'credentials' | 'verify_code' | 'new_password'
   const [step, setStep] = useState<'credentials' | 'verify_code' | 'new_password'>('credentials');
   const [verificationCode, setVerificationCode] = useState('');
+  const [sessionOtp, setSessionOtp] = useState('');
+  const [activeEmp, setActiveEmp] = useState<Employee | null>(null);
+  const [activeUser, setActiveUser] = useState<User | null>(null);
+
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -37,42 +42,61 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     e.preventDefault();
     setError(null);
 
-    if (!phone.trim() || !password.trim()) {
+    const cleanInputPhone = phone.trim();
+    if (!cleanInputPhone || !password.trim()) {
       setError('يرجى إدخال رقم الهاتف وكلمة المرور');
       return;
     }
 
-    // Check if employee exists with this phone number, auto-create if needed for smooth UX
+    // Check if employee exists with this phone number
     const employees = db.getEmployees();
-    let emp = employees.find((e) => e.phone_number.trim() === phone.trim() && !e.is_deleted);
+    const emp = employees.find(
+      (e) =>
+        e.phone_number.trim() === cleanInputPhone ||
+        e.phone_number.replace(/\D/g, '').endsWith(cleanInputPhone.replace(/\D/g, '')) ||
+        cleanInputPhone.replace(/\D/g, '').endsWith(e.phone_number.replace(/\D/g, ''))
+    );
 
     if (!emp) {
-      const result = db.saveEmployee(
-        {
-          employee_code: `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
-          full_name: `مستخدم جديد (${phone})`,
-          phone_number: phone.trim(),
-          organizational_unit_id: db.getOrgUnits()[0]?.id || '',
-          job_position_id: db.getJobPositions()[0]?.id || '',
-        },
-        'specialist_employee'
-      );
-      emp = result.employee;
-    }
-
-    // First login / verification code flow (Verification code is 1234)
-    if (password === '1234' || password.length < 4 || password === 'test') {
-      setStep('verify_code');
-      setSuccessMsg('رمز التحقق المرسل لهاتفك هو: 1234 (أدخل 4 أرقام للمتابعة)');
+      setError('رقم الهاتف غير مسجل في النظام. يرجى التواصل مع إدارة تقنية المعلومات.');
       return;
     }
 
-    // Standard login success
-    const result = db.loginWithPhoneAndCode(phone, password);
-    if (result.success) {
+    const users = db.getUsers();
+    let usr = users.find((u) => u.employee_id === emp.id && !u.is_deleted);
+    if (!usr) {
+      usr = {
+        id: emp.id,
+        employee_id: emp.id,
+        role: 'specialist_employee',
+        failed_attempts: 0,
+        locked_until: null,
+        must_change_pwd: true,
+        created_at: Date.now(),
+        updated_at: Date.now(),
+        server_version: 1,
+        is_deleted: false,
+      };
+    }
+
+    setActiveEmp(emp);
+    setActiveUser(usr);
+
+    // If first login or password change required or matching setup PIN
+    if (usr.must_change_pwd || !usr.setup_code_hash || password === usr.setup_code_hash) {
+      const generatedOtp = Math.floor(1000 + Math.random() * 9000).toString();
+      setSessionOtp(generatedOtp);
+      setStep('verify_code');
+      setSuccessMsg(`رمز التحقق المؤكد المرسل لهاتفك هو: ${generatedOtp} (يرجى إدخاله للمتابعة)`);
+      return;
+    }
+
+    // Direct password match
+    if (usr.setup_code_hash && usr.setup_code_hash === password) {
+      db.setCurrentUserExplicit(usr, emp);
       onLoginSuccess();
     } else {
-      setError(result.message || 'بيانات الدخول غير صحيحة');
+      setError('رمز الدخول أو كلمة المرور غير صحيحة');
     }
   };
 
@@ -85,12 +109,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       return;
     }
 
-    // Verify 4-digit code (e.g. '1234' or any 4 digits for first login)
-    if (verificationCode === '1234' || verificationCode.length === 4) {
+    // Strict verification against generated session OTP
+    if (verificationCode === sessionOtp) {
       setStep('new_password');
-      setSuccessMsg('تم التحقق بنجاح. يرجى تعيين كلمة مرور جديدة لحسابك');
+      setSuccessMsg('تم التحقق من رقم الهاتف بنجاح! يرجى تعيين كلمة مرور جديدة لحسابك');
     } else {
-      setError('رمز التحقق غير صحيح');
+      setError('رمز التحقق غير صحيح. يرجى التأكد من الرمز المدخل.');
     }
   };
 
@@ -107,11 +131,18 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       return;
     }
 
-    // Success -> Complete login
+    if (activeUser && activeEmp) {
+      db.updateUserPassword(activeUser.id, newPassword);
+      db.setCurrentUserExplicit(
+        { ...activeUser, setup_code_hash: newPassword, must_change_pwd: false },
+        activeEmp
+      );
+    }
+
     setSuccessMsg('تم تعيين كلمة المرور الجديدة بنجاح! جاري تسجيل الدخول...');
     setTimeout(() => {
       onLoginSuccess();
-    }, 1200);
+    }, 800);
   };
 
   const [showBiometricModal, setShowBiometricModal] = useState(false);
@@ -126,10 +157,37 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
   const handleConfirmBiometric = () => {
     setShowBiometricModal(false);
-    setSuccessMsg('تم التحقق من البصمة بنجاح! جاري الدخول...');
+    // Biometric quick access is dedicated for System Admin
+    const adminUser = db.getUsers().find((u) => u.role === 'system_admin') || {
+      id: 'usr-admin-system',
+      employee_id: 'emp-admin-system',
+      role: 'system_admin' as const,
+      failed_attempts: 0,
+      locked_until: null,
+      must_change_pwd: false,
+      created_at: Date.now(),
+      updated_at: Date.now(),
+      server_version: 1,
+      is_deleted: false,
+    };
+    const adminEmp = db.getEmployees().find((e) => e.id === adminUser.employee_id) || {
+      id: 'emp-admin-system',
+      full_name: 'مدير النظام (المشرف العام)',
+      phone_number: '',
+      employee_code: 'ADMIN-01',
+      organizational_unit_id: '',
+      job_position_id: '',
+      is_active: true,
+      created_at: Date.now(),
+      updated_at: Date.now(),
+      server_version: 1,
+      is_deleted: false,
+    };
+    db.setCurrentUserExplicit(adminUser, adminEmp);
+    setSuccessMsg('تم التحقق من البصمة بنجاح لمدير النظام! جاري الدخول...');
     setTimeout(() => {
       onLoginSuccess();
-    }, 1000);
+    }, 600);
   };
 
   return (

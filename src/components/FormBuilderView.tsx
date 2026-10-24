@@ -710,6 +710,7 @@ export const FormBuilderView: React.FC = () => {
                     min="1"
                     required
                     value={fieldRowNumber}
+                    onFocus={(e) => e.target.select()}
                     onChange={(e) => setFieldRowNumber(Math.max(1, parseInt(e.target.value) || 1))}
                     className="w-24 px-3 py-1.5 rounded-xl bg-white border border-purple-200 text-xs font-mono font-bold text-center"
                   />

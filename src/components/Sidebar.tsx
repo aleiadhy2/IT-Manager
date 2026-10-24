@@ -15,6 +15,7 @@ import {
   LogOut,
   ChevronUp,
   CheckCircle2,
+  FileText,
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { UserRole } from '../types';
@@ -49,19 +50,77 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onLogout,
 }) => {
   const currentUser = db.getCurrentUser();
-  const isAdmin = currentUser?.role === 'system_admin';
+  const currentRole: UserRole = currentUser?.role || 'system_admin';
 
-  const menuItems = [
-    { id: 'dashboard', label: 'لوحة الإحصائيات', icon: LayoutDashboard },
-    { id: 'tickets', label: 'تذاكر الصيانة', icon: Wrench },
-    { id: 'assets', label: 'الأصول التقنية', icon: Server },
-    { id: 'inventory', label: 'المخزون والتراخيص', icon: Package },
-    { id: 'org_employees', label: 'الموظفين', icon: Users },
-    { id: 'sync_dashboard', label: 'المزامنة السحابية', icon: Database, badge: syncPendingCount },
-    ...(isAdmin
-      ? [{ id: 'settings', label: 'الإعدادات والقوالب', icon: Settings, adminOnly: true }]
-      : []),
+  // Role-based visibility and tailored section names
+  const rolePermissions: Record<UserRole, { allowed: string[]; labels: Record<string, string> }> = {
+    system_admin: {
+      allowed: ['dashboard', 'tickets', 'assets', 'inventory', 'org_employees', 'official_requests', 'sync_dashboard', 'settings'],
+      labels: {
+        dashboard: 'لوحة الإحصائيات الشاملة',
+        tickets: 'تذاكر الصيانة',
+        assets: 'الأصول التقنية',
+        inventory: 'المخزون والتراخيص',
+        org_employees: 'سجل الموظفين',
+        official_requests: 'إدارة الطلبات الرسمية',
+        sync_dashboard: 'المزامنة السحابية',
+        settings: 'الإعدادات والقوالب',
+      },
+    },
+    network_engineer: {
+      allowed: ['dashboard', 'tickets', 'assets', 'sync_dashboard'],
+      labels: {
+        dashboard: 'لوحة مهندس الشبكات',
+        tickets: 'تذاكر وبلاغات الشبكة',
+        assets: 'سجل الأصول والشبكات',
+        sync_dashboard: 'المزامنة السحابية',
+      },
+    },
+    support_engineer: {
+      allowed: ['dashboard', 'tickets', 'assets', 'sync_dashboard'],
+      labels: {
+        dashboard: 'لوحة مهندس الدعم',
+        tickets: 'تذاكر الدعم الفني',
+        assets: 'سجل الأصول التقنية',
+        sync_dashboard: 'المزامنة السحابية',
+      },
+    },
+    specialist_employee: {
+      allowed: ['dashboard', 'tickets', 'assets'],
+      labels: {
+        dashboard: 'بوابة المستفيد',
+        tickets: 'بلاغاتي ومتابعة الصيانة',
+        assets:
+          currentUser?.can_create_assets || currentUser?.can_edit_existing_assets
+            ? 'إدارة الأصول والعهدة'
+            : 'عهدتي التقنية الشخصية',
+      },
+    },
+    approval_authority: {
+      allowed: ['dashboard', 'tickets', 'assets', 'sync_dashboard'],
+      labels: {
+        dashboard: 'لوحة سلطة الاعتماد',
+        tickets: 'تذاكر وطلبات الاعتماد',
+        assets: 'أصول المنظمة',
+        sync_dashboard: 'المزامنة السحابية',
+      },
+    },
+  };
+
+  const currentConfig = rolePermissions[currentRole] || rolePermissions.system_admin;
+
+  const rawMenuItems = [
+    { id: 'dashboard', label: currentConfig.labels.dashboard || 'لوحة الإحصائيات', icon: LayoutDashboard },
+    { id: 'tickets', label: currentConfig.labels.tickets || 'تذاكر الصيانة', icon: Wrench },
+    { id: 'assets', label: currentConfig.labels.assets || 'الأصول التقنية', icon: Server },
+    { id: 'inventory', label: currentConfig.labels.inventory || 'المخزون والتراخيص', icon: Package },
+    { id: 'org_employees', label: currentConfig.labels.org_employees || 'الموظفين', icon: Users },
+    { id: 'official_requests', label: currentConfig.labels.official_requests || 'إدارة الطلبات الرسمية', icon: FileText, adminOnly: true },
+    { id: 'sync_dashboard', label: currentConfig.labels.sync_dashboard || 'المزامنة السحابية', icon: Database, badge: syncPendingCount },
+    { id: 'settings', label: currentConfig.labels.settings || 'الإعدادات والقوالب', icon: Settings, adminOnly: true },
   ];
+
+  const menuItems = rawMenuItems.filter((item) => currentConfig.allowed.includes(item.id));
 
   return (
     <>
@@ -185,17 +244,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {(isOpen || isMobileOpen) ? (
             <div className="space-y-3">
               {/* User Info Card */}
-              <div className="p-3 rounded-2xl bg-white/80 border border-white/90 shadow-xs flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0 shadow-inner">
-                  <ShieldCheck className="w-5 h-5" />
+              <div className="p-3 rounded-2xl bg-white/80 border border-white/90 shadow-xs space-y-2">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0 shadow-inner">
+                    <ShieldCheck className="w-5 h-5" />
+                  </div>
+                  <div className="flex flex-col overflow-hidden">
+                    <span className="text-xs font-bold text-[#1A1A2E] truncate">
+                      {currentUser?.employee?.full_name || 'مهندس النظام'}
+                    </span>
+                    <span className="text-[11px] text-purple-700 font-extrabold truncate">
+                      {currentUser ? ROLE_LABELS[currentUser.role]?.label : 'الصلاحية'}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex flex-col overflow-hidden">
-                  <span className="text-xs font-bold text-[#1A1A2E] truncate">
-                    {currentUser?.employee?.full_name || 'مهندس النظام'}
-                  </span>
-                  <span className="text-[11px] text-purple-700 font-extrabold truncate">
-                    {currentUser ? ROLE_LABELS[currentUser.role]?.label : 'الصلاحية'}
-                  </span>
+
+                {/* Quick Role Tester in Sidebar */}
+                <div className="pt-1.5 border-t border-gray-100 flex items-center justify-between gap-1.5">
+                  <span className="text-[10px] text-gray-500 font-bold shrink-0">اختبار الصلاحية:</span>
+                  <select
+                    value={currentUser?.role || 'system_admin'}
+                    onChange={(e) => db.setCurrentUserRole(e.target.value as any)}
+                    className="bg-amber-50/80 border border-amber-200 text-amber-900 rounded-lg text-[11px] font-bold px-2 py-1 w-full focus:outline-none cursor-pointer"
+                  >
+                    <option value="system_admin">👑 مدير النظام (Admin)</option>
+                    <option value="network_engineer">🌐 مهندس شبكات (Network)</option>
+                    <option value="support_engineer">🛠️ مهندس دعم فني (Support)</option>
+                    <option value="specialist_employee">👤 أخصائي مستفيد (Employee)</option>
+                    <option value="approval_authority">🛡️ سلطة الاعتماد (Approver)</option>
+                  </select>
                 </div>
               </div>
 

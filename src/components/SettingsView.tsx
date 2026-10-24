@@ -17,19 +17,55 @@ import {
   ArrowUpRight,
   Layers,
   Fingerprint,
+  Cloud,
+  UploadCloud,
+  AlertTriangle,
+  X,
+  Package,
 } from 'lucide-react';
 import { FormBuilderView } from './FormBuilderView';
 import { OrgStructureSettings } from './OrgStructureSettings';
 import { JobPositionsSettings } from './JobPositionsSettings';
+import { ItemCatalogSettings } from './ItemCatalogSettings';
 import { db } from '../data/localDb';
+import { syncUserDataToFirestore, UserDataSyncResult } from '../services/firestoreSync';
 
 export const SettingsView: React.FC = () => {
   const currentUser = db.getCurrentUser();
-  const [activeSubTab, setActiveSubTab] = useState<'forms' | 'org_structure' | 'job_positions' | 'system' | 'database'>('forms');
+  const [activeSubTab, setActiveSubTab] = useState<'forms' | 'org_structure' | 'job_positions' | 'item_catalog' | 'system' | 'database'>('forms');
   const [backupSuccess, setBackupSuccess] = useState(false);
   const [biometricEnabled, setBiometricEnabled] = useState(
     localStorage.getItem('it_support_biometric_enabled') === 'true'
   );
+  const [isMigrating, setIsMigrating] = useState(false);
+  const [migrationStatus, setMigrationStatus] = useState<{ success: boolean; message: string } | null>(null);
+
+  const handleMigrateToFirestore = async () => {
+    setIsMigrating(true);
+    setMigrationStatus(null);
+    try {
+      const res = await syncUserDataToFirestore();
+      if (res.success) {
+        setMigrationStatus({
+          success: true,
+          message: `تم بنجاح ترحيل ومزامنة بياناتك الخاصة (${res.totalDocuments} سجل بيانات) إلى Cloud Firestore بصلاحية (${res.userRoleLabel}) بدون المساس بهيكل الجداول!`,
+        });
+      } else {
+        setMigrationStatus({
+          success: false,
+          message: res.error || 'حدث خطأ أثناء ترحيل البيانات إلى Firestore',
+        });
+      }
+    } catch (err: any) {
+      setMigrationStatus({
+        success: false,
+        message: err.message || 'فشل الاتصال بقاعدة بيانات Firestore',
+      });
+    } finally {
+      setIsMigrating(false);
+    }
+  };
+
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   // Guard: Only system_admin can access Settings
@@ -76,6 +112,7 @@ export const SettingsView: React.FC = () => {
   const empCount = db.getEmployees().length;
   const orgCount = db.getOrgUnits().length;
   const jobCount = db.getJobPositions().length;
+  const itemCatalogsCount = db.getItemCatalogs().length;
 
   const scrollToCard = (index: number) => {
     if (!scrollContainerRef.current) return;
@@ -196,6 +233,26 @@ export const SettingsView: React.FC = () => {
       descInactive: 'text-[#5C5C70]',
       bottomActiveText: 'القسم النشط حالياً',
       bottomInactiveText: 'عرض الصلاحيات',
+    },
+    {
+      id: 'item_catalog' as const,
+      title: 'إدارة وتهيئة القطع والأصناف',
+      tag: 'تهيئة القطع',
+      stat: `${itemCatalogsCount} قطع مسجلة`,
+      description: 'إدارة البيانات الأساسية لقطع الغيار والبرمجيات والأجهزة وتوحيد أسمائها',
+      icon: Package,
+      colorName: 'سماوي تقني',
+      accentGlow: 'from-cyan-500/20 to-blue-500/20',
+      activeGradient: 'bg-gradient-to-br from-cyan-600 via-teal-700 to-blue-950 text-white border-cyan-400 shadow-2xl shadow-cyan-600/35 ring-4 ring-cyan-400/40',
+      inactiveCard: 'bg-gradient-to-br from-white/95 via-cyan-50/50 to-blue-50/30 border-cyan-200/90 text-[#1A1A2E] hover:border-cyan-400 hover:shadow-xl hover:shadow-cyan-500/15',
+      iconBoxActive: 'bg-white/20 text-white shadow-inner backdrop-blur-md border border-white/30',
+      iconBoxInactive: 'bg-gradient-to-tr from-cyan-600 to-blue-600 text-white shadow-md shadow-cyan-500/30',
+      badgeActive: 'bg-white/20 text-white border border-white/30',
+      badgeInactive: 'bg-cyan-100 text-cyan-800 border border-cyan-200',
+      descActive: 'text-cyan-100',
+      descInactive: 'text-[#5C5C70]',
+      bottomActiveText: 'القسم النشط حالياً',
+      bottomInactiveText: 'تهيئة القطع',
     },
     {
       id: 'database' as const,
@@ -430,6 +487,11 @@ export const SettingsView: React.FC = () => {
           <JobPositionsSettings />
         )}
 
+        {/* Sub-tab: Item Catalog Settings */}
+        {activeSubTab === 'item_catalog' && (
+          <ItemCatalogSettings />
+        )}
+
         {/* Sub-tab 4: System Governance & Policies */}
         {activeSubTab === 'system' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -578,6 +640,64 @@ export const SettingsView: React.FC = () => {
                 <span className="text-xs text-[#8E8E93] block">المسميات الوظيفية</span>
                 <span className="text-2xl font-extrabold text-[#1A1A2E] font-mono mt-1 block">{jobCount}</span>
               </div>
+            </div>
+
+            {/* Cloud Firestore User Data Synchronization Section */}
+            <div className="pt-6 border-t border-gray-100 space-y-3">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-5 rounded-2xl bg-gradient-to-r from-blue-50/90 via-indigo-50/70 to-purple-50/90 border border-blue-200">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center shadow-md">
+                    <Cloud className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h4 className="text-sm font-bold text-[#1A1A2E]">مزامنة وترحيل بيانات المستخدم سحابياً</h4>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                        متصل ومفعل
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#4A4A5A] mt-0.5">
+                      ترحيل ومزامنة سجلات وبيانات المستخدم الحالي فقط إلى Firestore بدون ترحيل أو تعديل لهيكل الجداول (Schema).
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  onClick={handleMigrateToFirestore}
+                  disabled={isMigrating}
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold transition-all shadow-md shadow-indigo-500/20 cursor-pointer disabled:opacity-50"
+                  title="ترحيل ومزامنة البيانات الخاصة بك فقط إلى Firestore"
+                >
+                  <UploadCloud className={`w-4 h-4 ${isMigrating ? 'animate-bounce' : ''}`} />
+                  <span>{isMigrating ? 'جاري ترحيل ومزامنة البيانات...' : 'ترحيل ومزامنة بياناتي إلى Firestore'}</span>
+                </button>
+              </div>
+
+              {migrationStatus && (
+                <div
+                  className={`p-3.5 rounded-2xl text-xs flex items-center justify-between border ${
+                    migrationStatus.success
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : 'bg-rose-50 text-rose-800 border-rose-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    {migrationStatus.success ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+                    )}
+                    <span>{migrationStatus.message}</span>
+                  </div>
+                  <button
+                    onClick={() => setMigrationStatus(null)}
+                    className="p-1 hover:bg-black/5 rounded-lg cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}

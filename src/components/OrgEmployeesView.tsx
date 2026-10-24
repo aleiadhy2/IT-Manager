@@ -8,6 +8,7 @@ import {
   X,
   Edit2,
   Trash2,
+  ShieldCheck,
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { Employee, UserRole } from '../types';
@@ -27,6 +28,8 @@ export const OrgEmployeesView: React.FC = () => {
   const [empUnitId, setEmpUnitId] = useState('');
   const [empJobId, setEmpJobId] = useState('');
   const [empRole, setEmpRole] = useState<UserRole>('specialist_employee');
+  const [canCreateAssets, setCanCreateAssets] = useState(false);
+  const [canEditExistingAssets, setCanEditExistingAssets] = useState(false);
   const [generateNewPin, setGenerateNewPin] = useState(false);
 
   const employees = db.getEmployees();
@@ -58,7 +61,11 @@ export const OrgEmployeesView: React.FC = () => {
             organizational_unit_id: empUnitId || orgUnits[0]?.id || '',
             job_position_id: empJobId || jobPositions[0]?.id || '',
           },
-          empRole
+          empRole,
+          {
+            can_create_assets: canCreateAssets,
+            can_edit_existing_assets: canEditExistingAssets,
+          }
         );
         
         if (generateNewPin) {
@@ -78,12 +85,18 @@ export const OrgEmployeesView: React.FC = () => {
             organizational_unit_id: empUnitId || orgUnits[0]?.id || '',
             job_position_id: empJobId || jobPositions[0]?.id || '',
           },
-          empRole
+          empRole,
+          {
+            can_create_assets: canCreateAssets,
+            can_edit_existing_assets: canEditExistingAssets,
+          }
         );
         setShowAddEmpModal(false);
         setEmpName('');
         setEmpPhone('');
         setEmpCode('');
+        setCanCreateAssets(false);
+        setCanEditExistingAssets(false);
         setProvisionedCodeModal({ name: result.employee.full_name, code: result.setupCode });
       }
     } catch (err: any) {
@@ -93,12 +106,24 @@ export const OrgEmployeesView: React.FC = () => {
 
   const openEditEmployee = (emp: Employee & { user?: any }) => {
     setEditingEmployee(emp);
-    setEmpName(emp.full_name);
-    setEmpPhone(emp.phone_number);
+    const cleanPhone =
+      !emp.phone_number ||
+      emp.phone_number === '+966500000000' ||
+      emp.phone_number === '+96650000000'
+        ? ''
+        : emp.phone_number;
+    const cleanName =
+      !emp.full_name || emp.full_name === 'موظف جديد'
+        ? ''
+        : emp.full_name;
+    setEmpName(cleanName);
+    setEmpPhone(cleanPhone);
     setEmpCode(emp.employee_code);
     setEmpUnitId(emp.organizational_unit_id || '');
     setEmpJobId(emp.job_position_id || '');
     setEmpRole(emp.user?.role || 'specialist_employee');
+    setCanCreateAssets(emp.user?.can_create_assets ?? false);
+    setCanEditExistingAssets(emp.user?.can_edit_existing_assets ?? false);
     setGenerateNewPin(false);
     setShowAddEmpModal(true);
   };
@@ -162,6 +187,8 @@ export const OrgEmployeesView: React.FC = () => {
               setEmpUnitId(orgUnits[0]?.id || '');
               setEmpJobId(jobPositions[0]?.id || '');
               setEmpRole('specialist_employee');
+              setCanCreateAssets(false);
+              setCanEditExistingAssets(false);
               setShowAddEmpModal(true);
             }}
             className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#4A90D9] hover:bg-[#3b7dc1] text-white text-xs sm:text-sm font-bold shadow-md shadow-[#4A90D9]/20 transition-all active:scale-95 cursor-pointer"
@@ -214,16 +241,14 @@ export const OrgEmployeesView: React.FC = () => {
           <table className="w-full text-right border-collapse">
             <thead>
               <tr className="bg-white/80 border-b border-gray-100 text-[11px] font-extrabold text-[#8E8E93] uppercase tracking-wider">
-                <th className="py-2.5 px-4 w-[40%]">الموظف والرقم الوظيفي</th>
+                <th className="py-2.5 px-4 w-[42%]">الموظف والرقم الوظيفي</th>
                 <th className="py-2.5 px-4">المسمى الوظيفي</th>
                 <th className="py-2.5 px-4">الصلاحية (RBAC)</th>
-                <th className="py-2.5 px-4 text-center">العهدة</th>
-                <th className="py-2.5 px-4 text-center w-[110px]">الإجراءات</th>
+                <th className="py-2.5 px-4 text-center w-[130px]">الإجراءات</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100/80 text-xs">
               {filteredEmployees.map((emp: any) => {
-                const assignedAssets = assets.filter((a) => a.assigned_employee_id === emp.id);
                 return (
                   <tr
                     key={emp.id}
@@ -249,31 +274,33 @@ export const OrgEmployeesView: React.FC = () => {
                       {emp.position?.name || 'غير محدد'}
                     </td>
 
-                    {/* Role Badge */}
+                    {/* Role Badge & Extra Asset Permissions */}
                     <td className="py-2.5 px-4">
-                      {getRoleBadge(emp.user?.role)}
+                      <div className="flex flex-col gap-1 items-start">
+                        {getRoleBadge(emp.user?.role)}
+                        {emp.user?.can_create_assets && (
+                          <span className="inline-flex items-center gap-1 text-[9px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
+                            + إضافة أصول
+                          </span>
+                        )}
+                        {emp.user?.can_edit_existing_assets && (
+                          <span className="inline-flex items-center gap-1 text-[9px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded">
+                            تعديل أصول
+                          </span>
+                        )}
+                      </div>
                     </td>
 
-                    {/* Assigned Assets count */}
+                    {/* Actions: Edit button with icon, label, and shadow */}
                     <td className="py-2.5 px-4 text-center">
-                      {assignedAssets.length > 0 ? (
-                        <span className="font-mono font-bold text-[11px] text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-md">
-                          {assignedAssets.length} أصل
-                        </span>
-                      ) : (
-                        <span className="text-gray-400 text-[11px]">لا يوجد</span>
-                      )}
-                    </td>
-
-                    {/* Actions (Hidden by default, shown on row hover) */}
-                    <td className="py-2.5 px-4 text-center">
-                      <div className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center gap-1">
+                      <div className="flex items-center justify-center gap-1.5">
                         <button
                           onClick={() => openEditEmployee(emp)}
-                          title="تعديل / استعراض"
-                          className="w-7 h-7 rounded-lg bg-white hover:bg-[#4A90D9] hover:text-white border border-gray-200 text-[#1A1A2E] flex items-center justify-center shadow-xs transition-all cursor-pointer"
+                          title="تعديل بيانات وصلاحيات الموظف"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-[#4A90D9] text-[#1A1A2E] hover:text-white border border-gray-200/90 hover:border-[#4A90D9] text-xs font-bold shadow-md shadow-gray-200/80 hover:shadow-[#4A90D9]/25 transition-all duration-150 active:scale-95 cursor-pointer"
                         >
-                          <Edit2 className="w-3.5 h-3.5" />
+                          <Edit2 className="w-3.5 h-3.5 text-[#4A90D9] group-hover:text-white transition-colors" />
+                          <span>تعديل</span>
                         </button>
                         {currentUser?.role === 'system_admin' && (
                           <button
@@ -287,8 +314,8 @@ export const OrgEmployeesView: React.FC = () => {
                                 }
                               }
                             }}
-                            title="حذف"
-                            className="w-7 h-7 rounded-lg bg-white hover:bg-rose-600 hover:text-white border border-gray-200 text-rose-500 flex items-center justify-center shadow-xs transition-all cursor-pointer"
+                            title="حذف الموظف"
+                            className="p-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-500 border border-gray-200 hover:border-rose-200 shadow-sm transition-all active:scale-95 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -384,7 +411,8 @@ export const OrgEmployeesView: React.FC = () => {
                   required
                   value={empName}
                   onChange={(e) => setEmpName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-xs font-semibold"
+                  autoComplete="off"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#4A90D9]/30 focus:border-[#4A90D9]"
                 />
               </div>
 
@@ -396,7 +424,8 @@ export const OrgEmployeesView: React.FC = () => {
                     required
                     value={empPhone}
                     onChange={(e) => setEmpPhone(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-xs font-mono"
+                    autoComplete="off"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#4A90D9]/30 focus:border-[#4A90D9]"
                   />
                 </div>
                 <div>
@@ -453,6 +482,66 @@ export const OrgEmployeesView: React.FC = () => {
                   <option value="system_admin">مدير النظام (تحكم كامل في الحوكمة والأصول)</option>
                 </select>
               </div>
+
+              {/* Asset Management Permissions (Checkbox options) */}
+              {empRole !== 'system_admin' ? (
+                <div className="p-3.5 rounded-2xl bg-blue-50/80 border border-blue-200/90 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-xs text-[#1A1A2E] flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-blue-700" />
+                      <span>صلاحيات إدارة الأصول والمعدات</span>
+                    </span>
+                    <span className="text-[10px] text-blue-700 bg-blue-100/70 px-2 py-0.5 rounded-full font-bold">
+                      أذونات مخصصة
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {/* Checkbox 1: Create Assets (and edit own unsynced) */}
+                    <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-white border border-blue-100 hover:border-blue-300 transition-colors cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={canCreateAssets}
+                        onChange={(e) => setCanCreateAssets(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 text-[#4A90D9] rounded border-gray-300 focus:ring-[#4A90D9] cursor-pointer"
+                      />
+                      <div className="flex-1">
+                        <span className="font-bold text-xs text-[#1A1A2E] block">
+                          منح صلاحية اضافة اصول جديدة
+                        </span>
+                        <span className="text-[11px] text-[#4A4A5A] block mt-0.5 leading-relaxed">
+                          عند اختيارها تظهر للمستخدم شاشة ادارة الاصول لاضافة اصل جديد فقط مع امكانية تعديل الاصول المدخلة حديثا من قبل نفس المستخدم ( لم تتم مزامنتها بعد).
+                        </span>
+                      </div>
+                    </label>
+
+                    {/* Checkbox 2: Edit Existing Stored Assets */}
+                    <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-white border border-blue-100 hover:border-blue-300 transition-colors cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={canEditExistingAssets}
+                        onChange={(e) => setCanEditExistingAssets(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 text-[#4A90D9] rounded border-gray-300 focus:ring-[#4A90D9] cursor-pointer"
+                      />
+                      <div className="flex-1">
+                        <span className="font-bold text-xs text-[#1A1A2E] block">
+                          منح صلاحية تعديل اصول موجودة
+                        </span>
+                        <span className="text-[11px] text-[#4A4A5A] block mt-0.5 leading-relaxed">
+                          تمنح صلاحية لتعديل بيانات اصول مخزنة من سابق.
+                        </span>
+                      </div>
+                    </label>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-3.5 rounded-2xl bg-purple-50/80 border border-purple-200 text-xs font-bold text-purple-900 flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-purple-700 shrink-0" />
+                  <span>
+                    ملاحظة: صلاحية مدير النظام (Admin) تمتلك كافة الصلاحيات على الأصول تلقائياً (إضافة، تعديل، وحذف).
+                  </span>
+                </div>
+              )}
 
               {editingEmployee && (
                 <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 space-y-2">

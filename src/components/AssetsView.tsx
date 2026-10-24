@@ -95,7 +95,27 @@ export const AssetsView: React.FC<AssetsViewProps> = () => {
   const orgUnits = db.getOrgUnits();
   const allFieldDefinitions = db.getFieldDefinitions();
 
+  const userRole = currentUser?.role || 'system_admin';
+  const myEmpId = currentUser?.employee_id || '';
+  const isAdmin = userRole === 'system_admin';
+  const canCreateAssets = isAdmin || !!currentUser?.can_create_assets;
+  const canEditExistingAssets = isAdmin || !!currentUser?.can_edit_existing_assets;
+
+  // Determine if current user can edit a specific asset
+  const canEditAsset = (asset: Asset): boolean => {
+    if (isAdmin) return true;
+    if (canEditExistingAssets) return true;
+    if (canCreateAssets) {
+      return db.isAssetUnsyncedByCurrentUser(asset);
+    }
+    return false;
+  };
+
   const filteredAssets = assets.filter((asset) => {
+    // Specialist employee without extra asset permissions only sees their personal custody
+    if (userRole === 'specialist_employee' && !canCreateAssets && !canEditExistingAssets) {
+      if (asset.assigned_employee_id !== myEmpId) return false;
+    }
     if (selectedTypeId !== 'all' && asset.asset_type_id !== selectedTypeId) return false;
     if (statusFilter !== 'all' && asset.asset_status !== statusFilter) return false;
     if (searchQuery.trim()) {
@@ -111,6 +131,10 @@ export const AssetsView: React.FC<AssetsViewProps> = () => {
   const currentTypeFields = allFieldDefinitions.filter((f) => f.asset_type_id === formData.asset_type_id);
 
   const openAddModal = (typeId?: string) => {
+    if (!canCreateAssets) {
+      alert('ليس لديك صلاحية لإضافة أصل جديد');
+      return;
+    }
     const targetType = typeId || assetTypes[0]?.id || 'at-computer';
     setFormData({
       asset_type_id: targetType,
@@ -128,6 +152,10 @@ export const AssetsView: React.FC<AssetsViewProps> = () => {
   };
 
   const openEditModal = (asset: Asset) => {
+    if (!canEditAsset(asset)) {
+      alert('ليس لديك صلاحية لتعديل هذا الأصل التقني');
+      return;
+    }
     setFormData({
       asset_type_id: asset.asset_type_id,
       asset_tag: asset.asset_tag,
@@ -146,6 +174,18 @@ export const AssetsView: React.FC<AssetsViewProps> = () => {
   const handleSaveAsset = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.display_name.trim()) return;
+
+    if (editingAsset) {
+      if (!canEditAsset(editingAsset)) {
+        alert('ليس لديك صلاحية لتعديل هذا الأصل التقني');
+        return;
+      }
+    } else {
+      if (!canCreateAssets) {
+        alert('ليس لديك صلاحية لإضافة أصول جديدة');
+        return;
+      }
+    }
 
     try {
       db.saveAsset({
@@ -212,14 +252,40 @@ export const AssetsView: React.FC<AssetsViewProps> = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => openAddModal(selectedTypeId !== 'all' ? selectedTypeId : undefined)}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#4A90D9] hover:bg-[#3b7dc1] text-white text-xs sm:text-sm font-bold shadow-md shadow-[#4A90D9]/20 transition-all active:scale-95"
-          >
-            <Plus className="w-4 h-4" />
-            <span>إضافة أصل جديد</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {canCreateAssets && (
+            <button
+              onClick={() => openAddModal(selectedTypeId !== 'all' ? selectedTypeId : undefined)}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#4A90D9] hover:bg-[#3b7dc1] text-white text-xs sm:text-sm font-bold shadow-md shadow-[#4A90D9]/20 transition-all active:scale-95 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>إضافة أصل جديد</span>
+            </button>
+          )}
+
+          {!canCreateAssets && userRole === 'specialist_employee' && (
+            <div className="px-3.5 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-xs font-bold text-amber-900 shadow-2xs">
+              العهدة المسلمة لك شخصياً ({filteredAssets.length} أصل)
+            </div>
+          )}
+
+          {isAdmin ? (
+            <span className="hidden sm:inline-flex px-2.5 py-1.5 rounded-xl bg-purple-100 text-purple-800 text-[11px] font-bold border border-purple-200">
+              صلاحية مدير النظام (تحكم كامل)
+            </span>
+          ) : canCreateAssets && canEditExistingAssets ? (
+            <span className="hidden sm:inline-flex px-2.5 py-1.5 rounded-xl bg-blue-100 text-blue-800 text-[11px] font-bold border border-blue-200">
+              صلاحية: إضافة أصول جديدة وتعديل الأصول
+            </span>
+          ) : canCreateAssets ? (
+            <span className="hidden sm:inline-flex px-2.5 py-1.5 rounded-xl bg-teal-100 text-teal-800 text-[11px] font-bold border border-teal-200">
+              صلاحية: إضافة أصل وتعديل المدخلات حديثاً قبل المزامنة
+            </span>
+          ) : canEditExistingAssets ? (
+            <span className="hidden sm:inline-flex px-2.5 py-1.5 rounded-xl bg-indigo-100 text-indigo-800 text-[11px] font-bold border border-indigo-200">
+              صلاحية: تعديل الأصول المخزنة
+            </span>
+          ) : null}
         </div>
       </div>
 
@@ -549,7 +615,12 @@ export const AssetsView: React.FC<AssetsViewProps> = () => {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                    {db.isAssetUnsyncedByCurrentUser(asset) && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-amber-100/90 text-amber-900 border-amber-300">
+                        مدخل حديثاً (غير متزامن)
+                      </span>
+                    )}
                     <span
                       className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                         isLocalOnly
@@ -613,16 +684,25 @@ export const AssetsView: React.FC<AssetsViewProps> = () => {
               <div className="flex items-center justify-between pt-2 border-t border-white/60">
                 <button
                   onClick={() => setViewDetailsAsset(asset)}
-                  className="text-xs font-bold text-[#4A90D9] hover:underline"
+                  className="text-xs font-bold text-[#4A90D9] hover:underline cursor-pointer"
                 >
                   كافة المواصفات ←
                 </button>
-                <button
-                  onClick={() => openEditModal(asset)}
-                  className="px-3 py-1 rounded-xl glass-button-t4 text-xs font-semibold text-[#1A1A2E]"
-                >
-                  تعديل
-                </button>
+                {canEditAsset(asset) ? (
+                  <button
+                    onClick={() => openEditModal(asset)}
+                    className="px-3 py-1 rounded-xl glass-button-t4 text-xs font-semibold text-[#1A1A2E] hover:bg-white cursor-pointer"
+                    title={
+                      !isAdmin && !canEditExistingAssets && canCreateAssets
+                        ? 'تعديل هذا الأصل المدخل حديثاً من قبلك قبل المزامنة'
+                        : 'تعديل بيانات الأصل'
+                    }
+                  >
+                    تعديل
+                  </button>
+                ) : (
+                  <span className="text-[11px] text-[#8E8E93] font-medium">عرض فقط</span>
+                )}
               </div>
             </div>
           );
@@ -864,6 +944,7 @@ export const AssetsView: React.FC<AssetsViewProps> = () => {
                                   type="number"
                                   required={field.is_required}
                                   value={val}
+                                  onFocus={(e) => e.target.select()}
                                   onChange={(e) => handleFieldChange(Number(e.target.value))}
                                   className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono"
                                 />
@@ -933,26 +1014,30 @@ export const AssetsView: React.FC<AssetsViewProps> = () => {
                 <h3 className="text-base font-bold text-[#1A1A2E]">{viewDetailsAsset.display_name}</h3>
               </div>
               <div className="flex gap-2">
-                <button
-                  onClick={() => {
-                    openEditModal(viewDetailsAsset);
-                    setViewDetailsAsset(null);
-                  }}
-                  className="px-3 py-1.5 rounded-xl glass-button-t4 text-xs font-bold text-[#4A90D9] hover:bg-blue-50"
-                >
-                  تعديل
-                </button>
-                <button
-                  onClick={() => {
-                    if (confirm('هل أنت متأكد من حذف هذا الأصل نهائياً؟')) {
-                      db.deleteAsset(viewDetailsAsset.id);
+                {canEditAsset(viewDetailsAsset) && (
+                  <button
+                    onClick={() => {
+                      openEditModal(viewDetailsAsset);
                       setViewDetailsAsset(null);
-                    }
-                  }}
-                  className="px-3 py-1.5 rounded-xl glass-button-t4 text-xs font-bold text-rose-600 hover:bg-rose-50"
-                >
-                  حذف
-                </button>
+                    }}
+                    className="px-3 py-1.5 rounded-xl glass-button-t4 text-xs font-bold text-[#4A90D9] hover:bg-blue-50 cursor-pointer"
+                  >
+                    تعديل
+                  </button>
+                )}
+                {isAdmin && (
+                  <button
+                    onClick={() => {
+                      if (confirm('هل أنت متأكد من حذف هذا الأصل نهائياً؟')) {
+                        db.deleteAsset(viewDetailsAsset.id);
+                        setViewDetailsAsset(null);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl glass-button-t4 text-xs font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                  >
+                    حذف
+                  </button>
+                )}
                 <button
                   onClick={() => setViewDetailsAsset(null)}
                   className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500"

@@ -1,4 +1,9 @@
-import React, { useState } from 'react';
+/**
+ * Inventory & Spare Parts Management View (المخزون وقطع الغيار والتراخيص)
+ * Restricted to System Admin role. Includes Warehouse Supply Invoices (عمليات التوريد المخزني).
+ */
+
+import React, { useState, useEffect } from 'react';
 import {
   Package,
   Plus,
@@ -15,15 +20,36 @@ import {
   Unlock,
   Eye,
   CheckCircle2,
+  XCircle,
+  RotateCcw,
   X,
   FileText,
   Trash2,
+  Edit2,
+  DollarSign,
 } from 'lucide-react';
 import { db } from '../data/localDb';
-import { InventoryItem, TrackingMode, TransactionType } from '../types';
+import { InventoryItem, TrackingMode, TransactionType, InvoiceCurrency, InvoiceStatus, InventorySupplyInvoice } from '../types';
 
 export const InventoryView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'items' | 'licenses' | 'ledger'>('items');
+  const currentUser = db.getCurrentUser();
+
+  // Strict RBAC Guard: Inventory & Spare parts management is exclusively for system_admin
+  if (currentUser?.role !== 'system_admin') {
+    return (
+      <div className="glass-card-t1 rounded-3xl p-10 text-center max-w-lg mx-auto space-y-4 my-12 border border-rose-200">
+        <div className="w-16 h-16 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto shadow-inner">
+          <Lock className="w-8 h-8" />
+        </div>
+        <h2 className="text-xl font-bold text-[#1A1A2E]">صلاحية الوصول مقيدة</h2>
+        <p className="text-sm text-[#4A4A5A] leading-relaxed">
+          شاشات إدارة المخزون وقطع الغيار والتراخيص مخصصة ومحصورة حصراً لصلاحية مدير النظام (System Admin). يرجى التبديل لدور مدير النظام من القائمة العلوية للوصول إلى هذا القسم.
+        </p>
+      </div>
+    );
+  }
+
+  const [activeTab, setActiveTab] = useState<'items' | 'supply_invoices' | 'licenses' | 'ledger'>('items');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showLowStockOnly, setShowLowStockOnly] = useState(false);
@@ -31,6 +57,7 @@ export const InventoryView: React.FC = () => {
   // Modals
   const [showAddItemModal, setShowAddItemModal] = useState(false);
   const [showTxModal, setShowTxModal] = useState(false);
+  const [showSupplyInvoiceModal, setShowSupplyInvoiceModal] = useState(false);
   const [revealedLicenseKey, setRevealedLicenseKey] = useState<string | null>(null);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
 
@@ -39,6 +66,163 @@ export const InventoryView: React.FC = () => {
   const [txType, setTxType] = useState<TransactionType>('receipt');
   const [txQty, setTxQty] = useState(1);
   const [txNotes, setTxNotes] = useState('');
+
+  // Supply Invoice form state
+  const employees = db.getEmployees();
+  const items = db.getInventoryItems();
+  const categories = db.getInventoryCategories();
+  const locations = db.getStockLocations();
+  const transactions = db.getTransactions();
+  const supplyInvoices = db.getSupplyInvoices();
+  const masterCatalogs = db.getItemCatalogs().filter((i) => i.is_active);
+  const officialRequests = db.getOfficialRequests();
+  const approvedOfficialRequests = officialRequests.filter((r) => r.status === 'اعتماد');
+
+  const [editingInvoice, setEditingInvoice] = useState<InventorySupplyInvoice | null>(null);
+  const [invNumber, setInvNumber] = useState(`INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`);
+  const [invDate, setInvDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [invSupplier, setInvSupplier] = useState('');
+  const [invPaid, setInvPaid] = useState<number>(0);
+  const [invTotal, setInvTotal] = useState<number>(0);
+  const [invCurrency, setInvCurrency] = useState<InvoiceCurrency>('يمني');
+  const [invEmployeeId, setInvEmployeeId] = useState<string>(employees[0]?.id || '');
+  const [invOfficialRequestId, setInvOfficialRequestId] = useState<string>('');
+  const [invStatus, setInvStatus] = useState<InvoiceStatus>('إدخال أولي');
+  const [invNotes, setInvNotes] = useState('');
+  const [invLines, setInvLines] = useState<{ inventory_item_id: string; unit_price: number; quantity: number; notes: string }[]>([
+    { inventory_item_id: masterCatalogs[0]?.id || items[0]?.id || '', unit_price: 0, quantity: 1, notes: '' },
+  ]);
+
+  const resetInvoiceForm = () => {
+    setEditingInvoice(null);
+    setInvNumber(`INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`);
+    setInvDate(new Date().toISOString().split('T')[0]);
+    setInvSupplier('');
+    setInvPaid(0);
+    setInvTotal(0);
+    setInvCurrency('يمني');
+    setInvEmployeeId(employees[0]?.id || '');
+    setInvOfficialRequestId('');
+    setInvStatus('إدخال أولي');
+    setInvNotes('');
+    setInvLines([
+      { inventory_item_id: masterCatalogs[0]?.id || items[0]?.id || '', unit_price: 0, quantity: 1, notes: '' },
+    ]);
+  };
+
+  const openEditInvoice = (inv: InventorySupplyInvoice) => {
+    if (inv.status === 'معتمدة' || inv.status === 'ملغية') {
+      alert('لا يمكن تعديل البيانات بينما الفاتورة بحالة معتمدة أو ملغية. يرجى إعادتها إلى حالة "إدخال أولي" أولاً للتعديل.');
+      return;
+    }
+    setEditingInvoice(inv);
+    setInvNumber(inv.invoice_number);
+    setInvDate(new Date(inv.invoice_date).toISOString().split('T')[0]);
+    setInvSupplier(inv.supplier);
+    setInvPaid(inv.paid_amount);
+    setInvTotal(inv.total_amount);
+    setInvCurrency(inv.currency);
+    setInvEmployeeId(inv.responsible_employee_id);
+    setInvOfficialRequestId(inv.official_request_id || '');
+    setInvStatus(inv.status);
+    setInvNotes(inv.notes || '');
+    setInvLines(
+      inv.items && inv.items.length > 0
+        ? inv.items.map((i) => ({
+            inventory_item_id: i.inventory_item_id,
+            unit_price: i.unit_price,
+            quantity: i.quantity,
+            notes: i.notes || '',
+          }))
+        : [{ inventory_item_id: masterCatalogs[0]?.id || items[0]?.id || '', unit_price: 0, quantity: 1, notes: '' }]
+    );
+    setShowSupplyInvoiceModal(true);
+  };
+
+  const handleOfficialRequestChange = (reqId: string) => {
+    setInvOfficialRequestId(reqId);
+    if (!reqId) return;
+
+    const req = approvedOfficialRequests.find((r) => r.id === reqId);
+    if (req && req.lines && req.lines.length > 0) {
+      const copiedLines = req.lines.map((l) => {
+        const matchedCatalog = masterCatalogs.find((m) => m.name.trim() === l.item_description.trim());
+        const matchedInv = items.find((i) => i.name_ar.trim() === l.item_description.trim());
+        const itemId = matchedCatalog ? matchedCatalog.id : matchedInv ? matchedInv.id : l.item_description;
+
+        return {
+          inventory_item_id: itemId,
+          unit_price: 0,
+          quantity: l.quantity,
+          notes: l.notes ? `من الطلب الرسمي: ${l.notes}` : `نسخ من الطلب الرسمي رقم ${req.request_number}`,
+        };
+      });
+      setInvLines(copiedLines);
+    }
+  };
+
+  const checkIsExtraItem = (itemIdVal: string): boolean => {
+    if (!invOfficialRequestId) return false;
+    const req = officialRequests.find((r) => r.id === invOfficialRequestId);
+    if (!req || !req.lines || req.lines.length === 0) return false;
+
+    const master = masterCatalogs.find((m) => m.id === itemIdVal || m.name === itemIdVal);
+    const inv = items.find((i) => i.id === itemIdVal || i.name_ar === itemIdVal);
+    const itemName = master ? master.name : inv ? inv.name_ar : itemIdVal;
+
+    const foundInRequest = req.lines.some((l) => {
+      const desc = l.item_description.trim().toLowerCase();
+      const name = itemName.trim().toLowerCase();
+      return desc === name || desc.includes(name) || name.includes(desc);
+    });
+
+    return !foundInRequest;
+  };
+
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    const unsubscribe = db.subscribe(() => {
+      setTick((t) => t + 1);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const handleApproveInvoice = (inv: InventorySupplyInvoice) => {
+    try {
+      db.updateSupplyInvoiceStatus(inv.id, 'معتمدة');
+      setTick((t) => t + 1);
+    } catch (e: any) {
+      console.error('Error approving invoice:', e);
+    }
+  };
+
+  const handleCancelInvoice = (inv: InventorySupplyInvoice) => {
+    try {
+      db.updateSupplyInvoiceStatus(inv.id, 'ملغية');
+      setTick((t) => t + 1);
+    } catch (e: any) {
+      console.error('Error canceling invoice:', e);
+    }
+  };
+
+  const handleRevertInvoice = (inv: InventorySupplyInvoice) => {
+    try {
+      db.updateSupplyInvoiceStatus(inv.id, 'إدخال أولي');
+      setTick((t) => t + 1);
+    } catch (e: any) {
+      console.error('Error reverting invoice status:', e);
+    }
+  };
+
+  const handleDeleteInvoice = (inv: InventorySupplyInvoice) => {
+    try {
+      db.deleteSupplyInvoice(inv.id);
+      setTick((t) => t + 1);
+    } catch (e: any) {
+      console.error('Error deleting invoice:', e);
+    }
+  };
 
   // New/Edit Item form state
   const [newItemName, setNewItemName] = useState('');
@@ -60,12 +244,6 @@ export const InventoryView: React.FC = () => {
     setNewItemManufacturer(item.manufacturer || '');
     setShowAddItemModal(true);
   };
-
-  const currentUser = db.getCurrentUser();
-  const items = db.getInventoryItems();
-  const categories = db.getInventoryCategories();
-  const locations = db.getStockLocations();
-  const transactions = db.getTransactions();
 
   const filteredItems = items.filter((item) => {
     if (selectedCategoryId !== 'all' && item.category_id !== selectedCategoryId) return false;
@@ -107,23 +285,6 @@ export const InventoryView: React.FC = () => {
     }
   };
 
-  const handleDeleteItem = () => {
-    if (!editingItem) return;
-    if (currentUser?.role !== 'system_admin') {
-      alert('عذراً، صلاحية حذف أصناف المخزون مقتصرة على مدير النظام فقط');
-      return;
-    }
-    if (confirm(`هل أنت متأكد من رغبتك في حذف الصنف "${editingItem.name_ar}" نهائياً من المخزون؟`)) {
-      try {
-        db.deleteInventoryItem(editingItem.id);
-        setShowAddItemModal(false);
-        setEditingItem(null);
-      } catch (err: any) {
-        alert(err.message || 'حدث خطأ أثناء حذف الصنف');
-      }
-    }
-  };
-
   const handleRecordTransaction = (e: React.FormEvent) => {
     e.preventDefault();
     if (!txItemId) return;
@@ -151,8 +312,40 @@ export const InventoryView: React.FC = () => {
       alert('كشف المفاتيح البرمجية مقصور على مدير النظام فقط (Security Rule)');
       return;
     }
-    // Simulation with audit logging
     setRevealedLicenseKey(licId);
+  };
+
+  const handleSaveSupplyInvoice = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!invNumber.trim() || invLines.some((l) => !l.inventory_item_id)) {
+      alert('يرجى التحقق من إدخال رقم الفاتورة واختيار القطع المخزنية بشكل صحيح');
+      return;
+    }
+
+    try {
+      db.saveSupplyInvoice(
+        {
+          id: editingInvoice ? editingInvoice.id : undefined,
+          invoice_number: invNumber.trim(),
+          invoice_date: new Date(invDate).getTime(),
+          supplier: invSupplier.trim() || 'مورد عام',
+          paid_amount: invPaid,
+          total_amount: invTotal || invLines.reduce((sum, l) => sum + l.unit_price * l.quantity, 0),
+          currency: invCurrency,
+          responsible_employee_id: invEmployeeId,
+          status: invStatus,
+          official_request_id: invOfficialRequestId || null,
+          notes: invNotes.trim() || null,
+        },
+        invLines
+      );
+
+      setShowSupplyInvoiceModal(false);
+      resetInvoiceForm();
+      alert('تم حفظ الفاتورة بحالة (إدخال أولي) بنجاح. يلزم اعتمادها من مدير النظام لتوريد الأصناف للمخزون.');
+    } catch (err: any) {
+      alert(err.message || 'خطأ أثناء تسجيل فاتورة التوريد');
+    }
   };
 
   return (
@@ -161,24 +354,40 @@ export const InventoryView: React.FC = () => {
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl sm:text-2xl font-extrabold text-[#1A1A2E] tracking-tight">
-            المخزون الموحد وتراخيص البرمجيات
+            المخزون الموحد وقطع الغيار والتراخيص
           </h2>
           <p className="text-xs sm:text-sm text-[#4A4A5A]">
-            إدارة النزاهة المالية والحركات، حجز وصرف القطع، ومتابعة تراخيص ومفاتيح الأنظمة
+            إدارة النزاهة المالية والحركات، عمليات التوريد المخزني، ومتابعة الأصناف
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => {
+              resetInvoiceForm();
+              setShowSupplyInvoiceModal(true);
+            }}
+            className="flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md shadow-emerald-500/20 transition-all cursor-pointer"
+          >
+            <DollarSign className="w-4 h-4" />
+            <span>عملية توريد مخزني (فاتورة شراء)</span>
+          </button>
           <button
             onClick={() => setShowTxModal(true)}
             className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl glass-button-t4 text-xs font-bold text-[#1A1A2E]"
           >
             <ArrowDownLeft className="w-4 h-4 text-[#4A90D9]" />
-            <span>قيد حركة مخزنية (توريد/صرف)</span>
+            <span>قيد حركة مخزنية</span>
           </button>
           <button
-            onClick={() => setShowAddItemModal(true)}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#4A90D9] hover:bg-[#3b7dc1] text-white text-xs sm:text-sm font-bold shadow-md shadow-[#4A90D9]/20 transition-all active:scale-95"
+            onClick={() => {
+              setEditingItem(null);
+              setNewItemName('');
+              setNewItemSku('');
+              setNewItemManufacturer('');
+              setShowAddItemModal(true);
+            }}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#4A90D9] hover:bg-[#3b7dc1] text-white text-xs sm:text-sm font-bold shadow-md shadow-[#4A90D9]/20 transition-all active:scale-95 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>إضافة صنف جديد</span>
@@ -187,10 +396,10 @@ export const InventoryView: React.FC = () => {
       </div>
 
       {/* Main Tabs */}
-      <div className="flex border-b border-white/60 gap-4">
+      <div className="flex border-b border-white/60 gap-4 overflow-x-auto">
         <button
           onClick={() => setActiveTab('items')}
-          className={`pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all ${
+          className={`pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all whitespace-nowrap ${
             activeTab === 'items'
               ? 'border-[#4A90D9] text-[#4A90D9]'
               : 'border-transparent text-[#4A4A5A] hover:text-[#1A1A2E]'
@@ -199,8 +408,18 @@ export const InventoryView: React.FC = () => {
           أصناف وقطع الغيار ({items.length})
         </button>
         <button
+          onClick={() => setActiveTab('supply_invoices')}
+          className={`pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all whitespace-nowrap ${
+            activeTab === 'supply_invoices'
+              ? 'border-[#4A90D9] text-[#4A90D9]'
+              : 'border-transparent text-[#4A4A5A] hover:text-[#1A1A2E]'
+          }`}
+        >
+          عمليات التوريد المخزني ({supplyInvoices.length})
+        </button>
+        <button
           onClick={() => setActiveTab('licenses')}
-          className={`pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all ${
+          className={`pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all whitespace-nowrap ${
             activeTab === 'licenses'
               ? 'border-[#4A90D9] text-[#4A90D9]'
               : 'border-transparent text-[#4A4A5A] hover:text-[#1A1A2E]'
@@ -210,7 +429,7 @@ export const InventoryView: React.FC = () => {
         </button>
         <button
           onClick={() => setActiveTab('ledger')}
-          className={`pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all ${
+          className={`pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all whitespace-nowrap ${
             activeTab === 'ledger'
               ? 'border-[#4A90D9] text-[#4A90D9]'
               : 'border-transparent text-[#4A4A5A] hover:text-[#1A1A2E]'
@@ -237,11 +456,10 @@ export const InventoryView: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {/* Category selector */}
               <select
                 value={selectedCategoryId}
                 onChange={(e) => setSelectedCategoryId(e.target.value)}
-                className="px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-semibold"
+                className="px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-semibold cursor-pointer"
               >
                 <option value="all">كافة التصنيفات</option>
                 {categories.map((c) => (
@@ -251,10 +469,9 @@ export const InventoryView: React.FC = () => {
                 ))}
               </select>
 
-              {/* Low stock toggle */}
               <button
                 onClick={() => setShowLowStockOnly(!showLowStockOnly)}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all border ${
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
                   showLowStockOnly
                     ? 'bg-rose-50 text-rose-800 border-rose-300'
                     : 'bg-white/70 text-[#4A4A5A] border-gray-200'
@@ -267,7 +484,7 @@ export const InventoryView: React.FC = () => {
           </div>
 
           {/* Items Table */}
-          <div className="glass-card-t1 rounded-3xl overflow-hidden border border-white/80">
+          <div className="glass-card-t1 rounded-3xl overflow-hidden border border-white/80 shadow-sm">
             <div className="overflow-x-auto">
               <table className="w-full text-right text-xs">
                 <thead>
@@ -326,17 +543,16 @@ export const InventoryView: React.FC = () => {
                                 setTxItemId(item.id);
                                 setShowTxModal(true);
                               }}
-                              className="px-2 py-1 rounded-lg glass-button-t4 text-[10px] font-bold text-[#4A90D9]"
+                              className="px-2 py-1 rounded-lg glass-button-t4 text-[10px] font-bold text-[#4A90D9] cursor-pointer"
                             >
                               حركة
                             </button>
                             <button
-                              onClick={() => {
-                                // Logic to open edit modal
-                              }}
-                              className="px-2 py-1 rounded-lg glass-button-t4 text-[10px] font-bold text-amber-700"
+                              onClick={() => openEditItem(item)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white hover:bg-amber-600 text-[#1A1A2E] hover:text-white border border-gray-200 text-[10px] font-bold shadow-xs transition-all cursor-pointer"
                             >
-                              تعديل
+                              <Edit2 className="w-3 h-3 text-amber-700 group-hover:text-white" />
+                              <span>تعديل</span>
                             </button>
                             <button
                               onClick={() => {
@@ -344,7 +560,8 @@ export const InventoryView: React.FC = () => {
                                   db.deleteInventoryItem(item.id);
                                 }
                               }}
-                              className="p-1 rounded-lg glass-button-t4 text-rose-600 hover:bg-rose-50"
+                              className="p-1 rounded-lg glass-button-t4 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              title="حذف"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -356,11 +573,173 @@ export const InventoryView: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            {filteredItems.length === 0 && (
+              <div className="p-10 text-center text-gray-500 text-xs">
+                لا توجد أصناف مخزنية مطابقة.
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* TAB 2: SOFTWARE LICENSES */}
+      {/* TAB 2: SUPPLY INVOICES (عمليات التوريد المخزني) */}
+      {activeTab === 'supply_invoices' && (
+        <div className="space-y-4">
+          <div className="glass-card-t1 rounded-3xl overflow-hidden border border-white/80 shadow-sm">
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-xs">
+                <thead>
+                  <tr className="bg-white/80 border-b border-gray-200/60 text-[#8E8E93] font-bold">
+                    <th className="p-4">رقم الفاتورة والتاريخ</th>
+                    <th className="p-4">حالة الفاتورة</th>
+                    <th className="p-4">الطلب الرسمي المرتبط</th>
+                    <th className="p-4">المورد</th>
+                    <th className="p-4">الموظف المسؤول</th>
+                    <th className="p-4">الإجمالي / المدفوع</th>
+                    <th className="p-4">القطع الواردة</th>
+                    <th className="p-4 text-center">الإجراءات</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100/60 font-medium">
+                  {supplyInvoices.map((inv) => {
+                    const emp = employees.find((e) => e.id === inv.responsible_employee_id);
+                    const linkedReq = officialRequests.find((r) => r.id === inv.official_request_id);
+
+                    return (
+                      <tr key={inv.id} className="hover:bg-white/70 transition-colors">
+                        <td className="p-4">
+                          <span className="font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-xs block w-max">
+                            {inv.invoice_number}
+                          </span>
+                          <span className="text-[10px] text-[#8E8E93] font-mono mt-0.5 block">
+                            {new Date(inv.invoice_date).toLocaleDateString('ar-SA')}
+                          </span>
+                        </td>
+                        <td className="p-4">
+                          {inv.status === 'معتمدة' && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                              <span>معتمدة (تم التوريد)</span>
+                            </span>
+                          )}
+                          {(inv.status === 'إدخال أولي' || !inv.status) && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-200">
+                              <AlertTriangle className="w-3 h-3 text-amber-600" />
+                              <span>إدخال أولي (مسودة)</span>
+                            </span>
+                          )}
+                          {inv.status === 'ملغية' && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-200">
+                              <X className="w-3 h-3 text-rose-600" />
+                              <span>ملغية</span>
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-4">
+                          {linkedReq ? (
+                            <span className="font-mono font-bold text-purple-700 bg-purple-50 px-2.5 py-1 rounded-xl border border-purple-200 block w-max text-[11px]">
+                              {linkedReq.request_number}
+                            </span>
+                          ) : (
+                            <span className="text-gray-400">—</span>
+                          )}
+                        </td>
+                        <td className="p-4 font-bold text-[#1A1A2E]">{inv.supplier}</td>
+                        <td className="p-4 text-[#4A4A5A]">{emp?.full_name || 'غير محدد'}</td>
+                        <td className="p-4">
+                          <span className="font-mono font-bold text-[#1A1A2E] block">
+                            {inv.total_amount.toLocaleString()} {inv.currency}
+                          </span>
+                          <span className="text-[10px] text-emerald-700 block">
+                            مدفوع: {inv.paid_amount.toLocaleString()} {inv.currency}
+                          </span>
+                        </td>
+                        <td className="p-4">
+                          <span className="font-mono font-bold bg-white px-2.5 py-1 rounded-xl border border-gray-200 text-[#1A1A2E]">
+                            {inv.items?.length || 0} قطع
+                          </span>
+                        </td>
+                        <td className="p-4 text-center whitespace-nowrap">
+                          <div className="flex flex-row items-center justify-center gap-1.5 whitespace-nowrap">
+                            {(inv.status === 'إدخال أولي' || !inv.status) && (
+                              <>
+                                <button
+                                  onClick={() => openEditInvoice(inv)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-emerald-600 text-[#1A1A2E] hover:text-white border border-gray-200 hover:border-emerald-600 font-bold text-xs shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                                  title="تعديل بيانات الفاتورة والأصناف"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5 text-emerald-600 group-hover:text-white shrink-0" />
+                                  <span>تعديل</span>
+                                </button>
+
+                                <button
+                                  onClick={() => handleApproveInvoice(inv)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                                  title="اعتماد الفاتورة وتوريد الأصناف"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                  <span>اعتماد</span>
+                                </button>
+
+                                <button
+                                  onClick={() => handleCancelInvoice(inv)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold text-xs transition-all cursor-pointer whitespace-nowrap"
+                                  title="إلغاء الفاتورة"
+                                >
+                                  <XCircle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                                  <span>إلغاء</span>
+                                </button>
+                              </>
+                            )}
+
+                            {inv.status === 'ملغية' && (
+                              <button
+                                onClick={() => handleRevertInvoice(inv)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-purple-100 hover:bg-purple-200 text-purple-900 border border-purple-300 font-bold text-xs transition-all cursor-pointer whitespace-nowrap"
+                                title="إعادة لحالة إدخال أولي للتعديل"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5 text-purple-700 shrink-0" />
+                                <span>إعادة لإدخال أولي</span>
+                              </button>
+                            )}
+
+                            {inv.status === 'معتمدة' && (
+                              <span className="inline-flex items-center gap-1 text-xs text-gray-600 font-bold bg-gray-50 px-2.5 py-1.5 rounded-xl border border-gray-200 whitespace-nowrap">
+                                <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                <span>معتمدة ومقفلة</span>
+                              </span>
+                            )}
+
+                            {inv.status !== 'معتمدة' && (
+                              <button
+                                onClick={() => handleDeleteInvoice(inv)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-600 hover:text-rose-700 border border-gray-200 hover:border-rose-200 font-bold text-xs shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                                title="حذف الفاتورة"
+                              >
+                                <Trash2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                                <span>حذف</span>
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {supplyInvoices.length === 0 && (
+              <div className="p-12 text-center space-y-3">
+                <FileText className="w-12 h-12 text-[#8E8E93] mx-auto opacity-50" />
+                <h3 className="text-base font-bold text-[#1A1A2E]">لا توجد فواتير توريد مخزني مسجلة</h3>
+                <p className="text-xs text-[#4A4A5A]">قم بتسجيل فاتورة توريد جديدة لزيادة الأرصدة تلقائياً عند الاعتماد.</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: LICENSES */}
       {activeTab === 'licenses' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {items
@@ -372,7 +751,7 @@ export const InventoryView: React.FC = () => {
               return (
                 <div
                   key={item.id}
-                  className="glass-card-t2 rounded-3xl p-6 border border-white/80 space-y-4 flex flex-col justify-between"
+                  className="glass-card-t2 rounded-3xl p-6 border border-white/80 space-y-4 flex flex-col justify-between shadow-sm"
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
@@ -385,48 +764,33 @@ export const InventoryView: React.FC = () => {
                     </div>
 
                     <div>
-                      <h3 className="text-base font-bold text-[#1A1A2E]">{item.name_ar}</h3>
-                      <p className="text-xs text-[#8E8E93] mt-0.5">المزود: {lic?.vendor || item.manufacturer || 'مؤسسي'}</p>
+                      <h4 className="font-extrabold text-[#1A1A2E] text-sm sm:text-base">{item.name_ar}</h4>
+                      <p className="text-xs text-[#4A4A5A] mt-0.5">الشركة: {item.manufacturer || 'غير محدد'}</p>
                     </div>
 
-                    <div className="p-3.5 rounded-2xl bg-white/70 border border-white space-y-2 text-xs">
-                      <div className="flex justify-between">
+                    <div className="p-3 rounded-2xl bg-white/70 border border-gray-100 space-y-2 text-xs">
+                      <div className="flex items-center justify-between">
                         <span className="text-[#8E8E93]">إجمالي المقاعد (Seats):</span>
-                        <span className="font-bold text-[#1A1A2E] font-mono">{lic?.total_seats || item.balance?.onHand || 1} مقعد</span>
+                        <span className="font-mono font-bold text-[#1A1A2E]">{lic?.total_seats || 10}</span>
                       </div>
-                      <div className="flex justify-between">
-                        <span className="text-[#8E8E93]">المقاعد المستهلكة:</span>
-                        <span className="font-bold text-amber-700 font-mono">
-                          {lic ? (lic.total_seats - (item.balance?.onHand || 0)) : 0} مستخدم
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-[#8E8E93]">تاريخ الصلاحية:</span>
-                        <span className="font-mono text-[#1A1A2E]">
-                          {lic?.expiry_date ? new Date(lic.expiry_date).toLocaleDateString('ar-SA') : 'مدى الحياة'}
+                      <div className="flex items-center justify-between">
+                        <span className="text-[#8E8E93]">تاريخ انتهاء الصلاحية:</span>
+                        <span className="font-mono font-bold text-rose-600">
+                          {lic?.expiry_date ? new Date(lic.expiry_date).toLocaleDateString('ar-SA') : 'غير محدود'}
                         </span>
                       </div>
                     </div>
+                  </div>
 
-                    {/* Activation Key (Encrypted at rest as per Section 9.3) */}
-                    <div className="p-3 rounded-2xl bg-[#EDE6FA]/50 border border-[#B8A9E8]/30 space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-[#1A1A2E] flex items-center gap-1">
-                          <Key className="w-3.5 h-3.5 text-purple-600" />
-                          <span>مفتاح التنشيط المشفر:</span>
-                        </span>
-                        <button
-                          onClick={() => handleRevealKey(lic?.id || item.id)}
-                          className="text-[11px] font-bold text-purple-700 hover:underline flex items-center gap-1"
-                        >
-                          {isRevealed ? <Lock className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                          <span>{isRevealed ? 'إخفاء' : 'كشف (مشرف فقط)'}</span>
-                        </button>
-                      </div>
-                      <div className="font-mono text-xs p-2 rounded-xl bg-white border border-purple-200 text-center tracking-wider text-[#1A1A2E]">
-                        {isRevealed ? 'MS365-PRO-X992-K882-9901-SEC' : '••••-••••-••••-••••-••••'}
-                      </div>
-                    </div>
+                  <div className="pt-3 border-t border-gray-100 flex items-center justify-between">
+                    <span className="font-mono text-xs text-gray-400">SKU: {item.sku}</span>
+                    <button
+                      onClick={() => handleRevealKey(lic?.id || '')}
+                      className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+                    >
+                      <Key className="w-3.5 h-3.5" />
+                      <span>{isRevealed ? 'KEY-98F2-A7B3' : 'كشف مفتاح التفعيل'}</span>
+                    </button>
                   </div>
                 </div>
               );
@@ -434,138 +798,385 @@ export const InventoryView: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 3: LEDGER (Transactions) */}
+      {/* TAB 4: LEDGER */}
       {activeTab === 'ledger' && (
-        <div className="glass-card-t1 rounded-3xl overflow-hidden border border-white/80 space-y-4 p-5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold text-[#1A1A2E]">سجل الحركات المخزنية والقيود</h3>
-            <span className="text-xs text-[#8E8E93]">إجمالي القيود المسجلة: {transactions.length}</span>
-          </div>
+        <div className="glass-card-t1 rounded-3xl overflow-hidden border border-white/80 shadow-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full text-right text-xs">
+              <thead>
+                <tr className="bg-white/80 border-b border-gray-200/60 text-[#8E8E93] font-bold">
+                  <th className="p-4">التاريخ والوقت</th>
+                  <th className="p-4">الصنف المخزني</th>
+                  <th className="p-4">نوع الحركة</th>
+                  <th className="p-4">الكمية</th>
+                  <th className="p-4">الملاحظات والمرجع</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100/60 font-medium">
+                {transactions.map((tx) => {
+                  const itm = items.find((i) => i.id === tx.item_id);
+                  const isReceipt = tx.transaction_type === 'receipt' || tx.transaction_type === 'return';
 
-          <div className="space-y-2.5">
-            {transactions.map((tx) => {
-              const item = items.find((i) => i.id === tx.item_id);
-              const isReceipt = tx.transaction_type === 'receipt' || tx.transaction_type === 'return';
-              const isIssue = tx.transaction_type === 'issue';
-
-              return (
-                <div
-                  key={tx.id}
-                  className="p-3.5 rounded-2xl bg-white/70 border border-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs"
-                >
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-white shrink-0 ${
-                        isReceipt ? 'bg-emerald-500' : isIssue ? 'bg-rose-500' : 'bg-amber-500'
-                      }`}
-                    >
-                      {isReceipt ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
-                    </div>
-                    <div>
-                      <h4 className="font-bold text-[#1A1A2E] text-sm">{item?.name_ar || 'صنف مخزني'}</h4>
-                      <p className="text-[#8E8E93] text-[11px]">
-                        نوع الحركة: {tx.transaction_type} · {tx.notes || 'بدون ملاحظات'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="text-left sm:text-right shrink-0">
-                    <span
-                      className={`font-mono font-bold text-sm block tabular-nums ${
-                        isReceipt ? 'text-emerald-700' : isIssue ? 'text-rose-700' : 'text-amber-700'
-                      }`}
-                    >
-                      {isReceipt ? '+' : isIssue ? '-' : ''}
-                      {tx.quantity} {item?.unit_of_measure || 'قطعة'}
-                    </span>
-                    <span className="text-[10px] text-[#8E8E93] font-mono">
-                      {new Date(tx.created_at).toLocaleString('ar-SA')}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-            {transactions.length === 0 && (
-              <p className="text-xs text-gray-500 text-center py-6">لا توجد حركات مخزنية مسجلة بعد.</p>
-            )}
+                  return (
+                    <tr key={tx.id} className="hover:bg-white/70 transition-colors">
+                      <td className="p-4 font-mono text-[11px] text-[#8E8E93]">
+                        {new Date(tx.created_at).toLocaleString('ar-SA')}
+                      </td>
+                      <td className="p-4 font-bold text-[#1A1A2E]">{itm?.name_ar || tx.item_id}</td>
+                      <td className="p-4">
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
+                            isReceipt ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                          }`}
+                        >
+                          {tx.transaction_type}
+                        </span>
+                      </td>
+                      <td
+                        className={`p-4 font-mono font-bold text-sm tabular-nums ${
+                          isReceipt ? 'text-emerald-700' : 'text-rose-700'
+                        }`}
+                      >
+                        {isReceipt ? '+' : '-'}{tx.quantity}
+                      </td>
+                      <td className="p-4 text-[#4A4A5A]">{tx.notes || 'حركة قياسية'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
 
-      {/* RECORD TRANSACTION MODAL */}
-      {showTxModal && (
-        <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-sm flex items-center justify-center p-4">
+      {/* SUPPLY INVOICE MODAL (عملية توريد مخزني) */}
+      {showSupplyInvoiceModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-md flex items-center justify-center p-4">
           <form
-            onSubmit={handleRecordTransaction}
-            className="glass-card-t1 rounded-3xl max-w-md w-full p-6 space-y-4 border border-white shadow-2xl"
+            onSubmit={handleSaveSupplyInvoice}
+            className="glass-card-t1 rounded-3xl max-w-4xl w-full p-6 sm:p-8 space-y-5 border border-white shadow-2xl max-h-[90vh] overflow-y-auto"
           >
-            <h3 className="text-base font-bold text-[#1A1A2E] border-b pb-2">قيد حركة مخزنية جديدة</h3>
-            <div className="space-y-3">
-              <div>
-                <label className="text-xs font-bold text-[#1A1A2E] block mb-1">الصنف المراد قيد حركته *</label>
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="text-lg font-extrabold text-[#1A1A2E] flex items-center gap-2">
+                <DollarSign className="w-6 h-6 text-emerald-600 bg-emerald-100 p-1 rounded-xl" />
+                <span>{editingInvoice ? 'تعديل بيانات فاتورة التوريد المخزني' : 'تسجيل عملية توريد مخزني جديدة (فاتورة شراء)'}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSupplyInvoiceModal(false);
+                  resetInvoiceForm();
+                }}
+                className="w-8 h-8 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 text-xs">
+              {/* Linked Official Request Selector */}
+              <div className="p-3.5 rounded-2xl bg-purple-50/70 border border-purple-200 space-y-1">
+                <label className="font-bold text-purple-950 block mb-1">
+                  ربط الفاتورة بطلب رسمي معتمد (قائمة الطلبات الرسمية المعتمدة فقط)
+                </label>
                 <select
-                  required
-                  value={txItemId}
-                  onChange={(e) => setTxItemId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs"
+                  value={invOfficialRequestId}
+                  onChange={(e) => handleOfficialRequestChange(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-purple-200 font-semibold cursor-pointer text-purple-900 text-xs focus:ring-2 focus:ring-purple-500"
                 >
-                  <option value="">اختر الصنف من المخزن...</option>
-                  {items.map((i) => (
-                    <option key={i.id} value={i.id}>
-                      {i.name_ar} (الحالي: {i.balance?.onHand || 0})
+                  <option value="">-- بدون اختيار طلب رسمي (توريد مباشر) --</option>
+                  {approvedOfficialRequests.map((req) => (
+                    <option key={req.id} value={req.id}>
+                      الطلب رقم: {req.request_number} | بتاريخ: {new Date(req.request_date).toLocaleDateString('ar-SA')} | النوع: {req.request_type} ({req.lines?.length || 0} عناصر)
                     </option>
                   ))}
                 </select>
+                <p className="text-[11px] text-purple-700 mt-1">
+                  عند اختيار طلب رسمي معتمد، يتم نسخ أصنافه فوراً لاصناف الفاتورة. أي صنف إضافي يتم إضافته خارج الطلب يظهر حوله إطار بلون أحمر.
+                </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">نوع الحركة *</label>
+                  <label className="font-bold text-[#1A1A2E] block mb-1">رقم الفاتورة *</label>
+                  <input
+                    type="text"
+                    required
+                    value={invNumber}
+                    onChange={(e) => setInvNumber(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-mono font-bold text-[#1A1A2E]"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-[#1A1A2E] block mb-1">التاريخ *</label>
+                  <input
+                    type="date"
+                    required
+                    value={invDate}
+                    onChange={(e) => setInvDate(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-[#1A1A2E] block mb-1">المورد *</label>
+                  <input
+                    type="text"
+                    required
+                    value={invSupplier}
+                    onChange={(e) => setInvSupplier(e.target.value)}
+                    placeholder="اسم المورد أو الشركة..."
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-[#1A1A2E] block mb-1">العملة *</label>
                   <select
-                    value={txType}
-                    onChange={(e) => setTxType(e.target.value as TransactionType)}
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold"
+                    value={invCurrency}
+                    onChange={(e) => setInvCurrency(e.target.value as InvoiceCurrency)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-bold cursor-pointer"
                   >
-                    <option value="receipt">توريد جديد (Receipt)</option>
-                    <option value="issue">صرف فعلي (Issue)</option>
-                    <option value="reservation">حجز صيانة (Reservation)</option>
-                    <option value="release">فك حجز (Release)</option>
-                    <option value="adjustment">جرد وتعديل (Adjustment)</option>
+                    <option value="يمني">يمني (YER)</option>
+                    <option value="سعودي">سعودي (SAR)</option>
+                    <option value="دولار">دولار (USD)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="font-bold text-[#1A1A2E] block mb-1">الموظف المسؤول *</label>
+                  <select
+                    value={invEmployeeId}
+                    onChange={(e) => setInvEmployeeId(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-semibold cursor-pointer"
+                  >
+                    {employees.map((emp) => (
+                      <option key={emp.id} value={emp.id}>{emp.full_name}</option>
+                    ))}
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">الكمية *</label>
+                  <label className="font-bold text-[#1A1A2E] block mb-1">المبلغ المدفوع</label>
                   <input
                     type="number"
-                    min="1"
-                    required
-                    value={txQty}
-                    onChange={(e) => setTxQty(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono font-bold text-center"
+                    min={0}
+                    value={invPaid}
+                    onChange={(e) => setInvPaid(parseFloat(e.target.value) || 0)}
+                    onFocus={(e) => e.target.select()}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-mono font-bold text-emerald-800"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-[#1A1A2E] block mb-1">إجمالي الفاتورة</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={invTotal}
+                    onChange={(e) => setInvTotal(parseFloat(e.target.value) || 0)}
+                    onFocus={(e) => e.target.select()}
+                    placeholder="يُحسب تلقائياً أو مخصص..."
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-mono font-bold text-[#1A1A2E]"
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="text-xs font-bold text-[#1A1A2E] block mb-1">بيان وسبب الحركة / الملاحظات</label>
-                <textarea
-                  rows={2}
-                  placeholder="مثال: توريد دفعة أقراص تخزين جديدة من الوكيل"
-                  value={txNotes}
-                  onChange={(e) => setTxNotes(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs"
-                />
+              {/* Items in Invoice Table */}
+              <div className="space-y-3 pt-3 border-t border-gray-200">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Package className="w-5 h-5 text-emerald-600" />
+                    <span className="font-bold text-[#1A1A2E] text-sm">
+                      قطع وفاتورة التوريد المخزني
+                    </span>
+                    <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
+                      {invLines.length} أصناف
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setInvLines([
+                        ...invLines,
+                        {
+                          inventory_item_id: masterCatalogs[0]?.id || items[0]?.id || '',
+                          unit_price: 0,
+                          quantity: 1,
+                          notes: '',
+                        },
+                      ])
+                    }
+                    className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition-all cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>إضافة صنف للفاتورة</span>
+                  </button>
+                </div>
+
+                <div className="border border-gray-200 rounded-2xl overflow-hidden bg-white shadow-xs">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-right text-xs border-collapse">
+                      <thead className="bg-gray-50 border-b border-gray-200 text-[#4A4A5A] font-bold">
+                        <tr>
+                          <th className="p-3 w-10 text-center">#</th>
+                          <th className="p-3 min-w-[240px]">الصنف (تهيئة الأصناف الموحدة)</th>
+                          <th className="p-3 w-32">السعر للقطعة</th>
+                          <th className="p-3 w-24">الكمية</th>
+                          <th className="p-3 w-28">الإجمالي الفرعي</th>
+                          <th className="p-3 min-w-[140px]">ملاحظات</th>
+                          <th className="p-3 w-12 text-center">حذف</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100 font-medium">
+                        {invLines.map((line, idx) => {
+                          const lineSubtotal = (line.unit_price || 0) * (line.quantity || 0);
+                          const isExtra = checkIsExtraItem(line.inventory_item_id);
+
+                          return (
+                            <tr
+                              key={idx}
+                              className={`transition-colors ${
+                                isExtra
+                                  ? 'bg-rose-50/70 border-2 border-rose-500'
+                                  : 'hover:bg-emerald-50/20'
+                              }`}
+                            >
+                              <td className="p-3 text-center font-mono font-bold text-gray-400">{idx + 1}</td>
+                              <td className="p-3">
+                                <div className="space-y-1">
+                                  <select
+                                    value={line.inventory_item_id}
+                                    onChange={(e) => {
+                                      const updated = [...invLines];
+                                      updated[idx].inventory_item_id = e.target.value;
+                                      setInvLines(updated);
+                                    }}
+                                    className={`w-full px-3 py-2 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer ${
+                                      isExtra
+                                        ? 'bg-white border-2 border-rose-500 text-rose-900 font-extrabold shadow-sm'
+                                        : 'bg-gray-50 border border-gray-200'
+                                    }`}
+                                  >
+                                    <option value="">-- اختر الصنف من دليل الأصناف الموحد --</option>
+                                    {masterCatalogs.map((m) => (
+                                      <option key={m.id} value={m.id}>
+                                        {m.name} ({m.item_type})
+                                      </option>
+                                    ))}
+                                    {line.inventory_item_id && !masterCatalogs.some((m) => m.id === line.inventory_item_id) && (
+                                      <option value={line.inventory_item_id}>
+                                        {line.inventory_item_id}
+                                      </option>
+                                    )}
+                                  </select>
+
+                                  {isExtra && (
+                                    <div className="text-[10px] font-extrabold text-rose-800 bg-rose-100 px-2.5 py-1 rounded-md border border-rose-300 inline-flex items-center gap-1.5 shadow-2xs">
+                                      <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                      <span>⚠️ صنف إضافي غير موجود بالطلب الرسمي الأصلي</span>
+                                    </div>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="p-3">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="any"
+                                  placeholder="0"
+                                  value={line.unit_price}
+                                  onChange={(e) => {
+                                    const updated = [...invLines];
+                                    updated[idx].unit_price = parseFloat(e.target.value) || 0;
+                                    setInvLines(updated);
+                                  }}
+                                  onFocus={(e) => e.target.select()}
+                                  className="w-full px-2 py-1.5 rounded-xl bg-gray-50 border border-gray-200 text-xs font-mono font-bold text-center focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                />
+                              </td>
+                              <td className="p-3">
+                                <input
+                                  type="number"
+                                  min={1}
+                                  value={line.quantity}
+                                  onChange={(e) => {
+                                    const updated = [...invLines];
+                                    updated[idx].quantity = parseInt(e.target.value) || 1;
+                                    setInvLines(updated);
+                                  }}
+                                  onFocus={(e) => e.target.select()}
+                                  className="w-full px-2 py-1.5 rounded-xl bg-gray-50 border border-gray-200 text-xs font-mono font-bold text-center focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                />
+                              </td>
+                              <td className="p-3 font-mono font-extrabold text-emerald-700 text-xs">
+                                {lineSubtotal.toLocaleString()} {invCurrency}
+                              </td>
+                              <td className="p-3">
+                                <input
+                                  type="text"
+                                  placeholder="ملاحظات القطعة..."
+                                  value={line.notes}
+                                  onChange={(e) => {
+                                    const updated = [...invLines];
+                                    updated[idx].notes = e.target.value;
+                                    setInvLines(updated);
+                                  }}
+                                  className="w-full px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                />
+                              </td>
+                              <td className="p-3 text-center">
+                                {invLines.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setInvLines(invLines.filter((_, i) => i !== idx))}
+                                    className="p-1.5 rounded-xl hover:bg-rose-50 text-rose-500 transition-colors cursor-pointer"
+                                    title="حذف الصنف"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Table Summary Footer */}
+                  <div className="bg-emerald-50/60 p-3 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs font-bold text-[#1A1A2E]">
+                    <div className="flex items-center gap-4">
+                      <span>إجمالي عدد القطع: <span className="font-mono font-extrabold text-emerald-700">{invLines.reduce((acc, l) => acc + (l.quantity || 0), 0)}</span> قطعة</span>
+                      <span>مجموع الفاتورة المحسوب: <span className="font-mono font-extrabold text-emerald-700">{invLines.reduce((acc, l) => acc + (l.unit_price || 0) * (l.quantity || 0), 0).toLocaleString()} {invCurrency}</span></span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const calcTotal = invLines.reduce((sum, l) => sum + (l.unit_price || 0) * (l.quantity || 0), 0);
+                        setInvTotal(calcTotal);
+                      }}
+                      className="px-3 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold hover:bg-emerald-700 cursor-pointer shadow-xs"
+                    >
+                      اعتماد المجموع لإجمالي الفاتورة
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div className="flex gap-2 pt-2 border-t border-gray-100">
-              <button type="submit" className="flex-1 py-2 rounded-xl bg-[#4A90D9] text-white text-xs font-bold">
-                تأكيد وتسجيل القيد
+            <div className="flex items-center gap-2 pt-4 border-t border-gray-100">
+              <button
+                type="submit"
+                className="flex-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md shadow-emerald-500/20 cursor-pointer"
+              >
+                {editingInvoice ? 'حفظ تعديلات الفاتورة' : 'حفظ الفاتورة (إدخال أولي)'}
               </button>
               <button
                 type="button"
-                onClick={() => setShowTxModal(false)}
-                className="px-4 py-2 rounded-xl glass-button-t4 text-xs font-semibold"
+                onClick={() => {
+                  setShowSupplyInvoiceModal(false);
+                  resetInvoiceForm();
+                }}
+                className="px-5 py-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs cursor-pointer"
               >
                 إلغاء
               </button>
@@ -574,113 +1185,226 @@ export const InventoryView: React.FC = () => {
         </div>
       )}
 
-      {/* CREATE NEW ITEM MODAL */}
+      {/* ADD / EDIT ITEM MODAL */}
       {showAddItemModal && (
-        <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-md flex items-center justify-center p-4">
           <form
             onSubmit={handleCreateItem}
-            className="glass-card-t1 rounded-3xl max-w-lg w-full p-6 space-y-4 border border-white shadow-2xl"
+            className="glass-card-t1 rounded-3xl max-w-md w-full p-6 sm:p-7 space-y-4 border border-white shadow-2xl"
           >
-            <h3 className="text-base font-bold text-[#1A1A2E] border-b pb-2">
-              {editingItem ? 'تعديل بيانات الصنف في المخزون' : 'إضافة صنف جديد للمخزون'}
-            </h3>
-            <div className="space-y-3">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="text-base font-bold text-[#1A1A2E]">
+                {editingItem ? 'تعديل صنف مخزني' : 'إضافة صنف مخزني جديد'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAddItemModal(false)}
+                className="w-8 h-8 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3.5 text-xs">
               <div>
-                <label className="text-xs font-bold text-[#1A1A2E] block mb-1">اسم الصنف بالعربية *</label>
+                <label className="font-bold text-[#1A1A2E] block mb-1">اختر من تهيئة/دليل القطع الموحد</label>
+                <select
+                  onChange={(e) => {
+                    const selectedMaster = masterCatalogs.find((m) => m.id === e.target.value);
+                    if (selectedMaster) {
+                      setNewItemName(selectedMaster.name);
+                      if (selectedMaster.item_type === 'برمجيات') setNewItemMode('license');
+                      else if (selectedMaster.item_type === 'قطع غيار') setNewItemMode('quantity');
+                    }
+                  }}
+                  className="w-full px-3.5 py-2 rounded-xl bg-cyan-50/80 border border-cyan-200 text-xs font-semibold cursor-pointer mb-2"
+                >
+                  <option value="">-- اختيار من تهيئة القطع الموحدة --</option>
+                  {masterCatalogs.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.item_type})
+                    </option>
+                  ))}
+                </select>
+                <label className="font-bold text-[#1A1A2E] block mb-1">اسم الصنف *</label>
                 <input
                   type="text"
                   required
-                  placeholder="مثال: كابل ألياف ضوئية Fiber 10m"
                   value={newItemName}
                   onChange={(e) => setNewItemName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-semibold"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">التصنيف</label>
+                  <label className="font-bold text-[#1A1A2E] block mb-1">رمز SKU</label>
+                  <input
+                    type="text"
+                    value={newItemSku}
+                    onChange={(e) => setNewItemSku(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-[#1A1A2E] block mb-1">التصنيف</label>
                   <select
                     value={newItemCategory}
                     onChange={(e) => setNewItemCategory(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-semibold cursor-pointer"
                   >
                     {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name_ar}
-                      </option>
+                      <option key={c.id} value={c.id}>{c.name_ar}</option>
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">نمط التتبع</label>
+                  <label className="font-bold text-[#1A1A2E] block mb-1">نمط التتبع</label>
                   <select
                     value={newItemMode}
                     onChange={(e) => setNewItemMode(e.target.value as TrackingMode)}
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-semibold cursor-pointer"
                   >
-                    <option value="quantity">كمي عادي (قطع/علب)</option>
-                    <option value="serialized">تسلسلي برقم مسلسل</option>
-                    <option value="license">ترخيص برمجي ومقاعد</option>
+                    <option value="quantity">كمية (Quantity)</option>
+                    <option value="serialized">تسلسلي بالرقم (Serialized)</option>
+                    <option value="license">ترخيص برمجيات (License)</option>
                   </select>
                 </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">الرصيد الافتتاحي الأولي</label>
+                  <label className="font-bold text-[#1A1A2E] block mb-1">الحد الأدنى للرصيد</label>
                   <input
                     type="number"
-                    min="0"
-                    value={newItemInitialQty}
-                    onChange={(e) => setNewItemInitialQty(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono text-center"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">الحد الأدنى للتنبيه</label>
-                  <input
-                    type="number"
-                    min="1"
+                    min={0}
                     value={newItemMinStock}
-                    onChange={(e) => setNewItemMinStock(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono text-center"
+                    onChange={(e) => setNewItemMinStock(parseInt(e.target.value) || 5)}
+                    onFocus={(e) => e.target.select()}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-mono"
                   />
                 </div>
               </div>
 
-              {newItemMode === 'license' && (
+              {!editingItem && (
                 <div>
-                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">عدد المقاعد (Total Seats)</label>
+                  <label className="font-bold text-[#1A1A2E] block mb-1">الكمية الأولية الافتتاحية</label>
                   <input
                     type="number"
-                    min="1"
-                    value={licenseSeats}
-                    onChange={(e) => setLicenseSeats(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono text-center"
+                    min={0}
+                    value={newItemInitialQty}
+                    onChange={(e) => setNewItemInitialQty(parseInt(e.target.value) || 0)}
+                    onFocus={(e) => e.target.select()}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-mono"
                   />
                 </div>
               )}
             </div>
 
-            <div className="flex items-center gap-2 pt-2 border-t border-gray-100">
-              <button type="submit" className="flex-1 py-2 rounded-xl bg-[#4A90D9] text-white text-xs font-bold hover:bg-[#3b7dc1]">
-                {editingItem ? 'حفظ التعديلات' : 'حفظ الصنف وتأكيد الرصيد'}
+            <div className="flex items-center gap-2 pt-3 border-t border-gray-100">
+              <button
+                type="submit"
+                className="flex-1 py-3 rounded-xl bg-[#4A90D9] text-white font-bold text-xs shadow-md shadow-[#4A90D9]/20 cursor-pointer"
+              >
+                {editingItem ? 'حفظ التعديلات' : 'إضافة الصنف'}
               </button>
-              {editingItem && currentUser?.role === 'system_admin' && (
-                <button
-                  type="button"
-                  onClick={handleDeleteItem}
-                  className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-bold flex items-center gap-1.5 transition-all"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>حذف الصنف</span>
-                </button>
-              )}
               <button
                 type="button"
                 onClick={() => setShowAddItemModal(false)}
-                className="px-4 py-2 rounded-xl glass-button-t4 text-xs font-semibold"
+                className="px-4 py-3 rounded-xl bg-gray-100 text-gray-700 font-bold text-xs cursor-pointer"
+              >
+                إلغاء
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* TRANSACTION MODAL */}
+      {showTxModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-md flex items-center justify-center p-4">
+          <form
+            onSubmit={handleRecordTransaction}
+            className="glass-card-t1 rounded-3xl max-w-md w-full p-6 sm:p-7 space-y-4 border border-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="text-base font-bold text-[#1A1A2E]">قيد حركة مخزنية جديدة</h3>
+              <button
+                type="button"
+                onClick={() => setShowTxModal(false)}
+                className="w-8 h-8 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3.5 text-xs">
+              <div>
+                <label className="font-bold text-[#1A1A2E] block mb-1">الصنف *</label>
+                <select
+                  value={txItemId}
+                  onChange={(e) => setTxItemId(e.target.value)}
+                  required
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-semibold cursor-pointer"
+                >
+                  <option value="">اختر الصنف المخزني...</option>
+                  {items.map((i) => (
+                    <option key={i.id} value={i.id}>{i.name_ar} ({i.sku})</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-[#1A1A2E] block mb-1">نوع الحركة *</label>
+                  <select
+                    value={txType}
+                    onChange={(e) => setTxType(e.target.value as TransactionType)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-bold cursor-pointer"
+                  >
+                    <option value="receipt">توريد (Receipt)</option>
+                    <option value="issue">صرف (Issue)</option>
+                    <option value="return">إرجاع (Return)</option>
+                    <option value="adjustment">جرد وتعديل (Adjustment)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-bold text-[#1A1A2E] block mb-1">الكمية *</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={txQty}
+                    onChange={(e) => setTxQty(parseInt(e.target.value) || 1)}
+                    onFocus={(e) => e.target.select()}
+                    required
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="font-bold text-[#1A1A2E] block mb-1">ملاحظات الحركة</label>
+                <input
+                  type="text"
+                  value={txNotes}
+                  onChange={(e) => setTxNotes(e.target.value)}
+                  placeholder="سبب الصرف أو التوريد..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-3 border-t border-gray-100">
+              <button
+                type="submit"
+                className="flex-1 py-3 rounded-xl bg-[#4A90D9] text-white font-bold text-xs shadow-md shadow-[#4A90D9]/20 cursor-pointer"
+              >
+                تأكيد وقيد الحركة
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowTxModal(false)}
+                className="px-4 py-3 rounded-xl bg-gray-100 text-gray-700 font-bold text-xs cursor-pointer"
               >
                 إلغاء
               </button>

@@ -3,6 +3,8 @@
  * Offline-first architecture conforming to Section 5, 6, 8, 9, 10 of plan.md
  */
 
+import { db as firestoreDb } from '../firebaseConfig';
+import { doc, setDoc } from 'firebase/firestore';
 import {
   Asset,
   AssetFieldDefinition,
@@ -15,9 +17,16 @@ import {
   InventoryCategory,
   InventoryItem,
   InventoryStockLocation,
+  InventorySupplyInvoice,
+  InventorySupplyInvoiceItem,
+  InvoiceStatus,
   InventoryTransaction,
+  ItemCatalog,
   JobPosition,
   MaintenanceTicket,
+  MasterItemType,
+  OfficialRequest,
+  OfficialRequestItem,
   OrganizationalUnit,
   SoftwareLicense,
   SyncQueueItem,
@@ -77,6 +86,9 @@ export class LocalDatabase {
   private inventoryBalances: InventoryBalance[] = [];
   private inventoryTransactions: InventoryTransaction[] = [];
   private softwareLicenses: SoftwareLicense[] = [];
+  private supplyInvoices: InventorySupplyInvoice[] = [];
+  private officialRequests: OfficialRequest[] = [];
+  private itemCatalogs: ItemCatalog[] = [];
   private tickets: MaintenanceTicket[] = [];
   private ticketHistories: TicketStatusHistory[] = [];
   private ticketPartRequests: TicketPartRequest[] = [];
@@ -134,6 +146,14 @@ export class LocalDatabase {
       this.inventoryBalances = getStored('inv_balances', INITIAL_BALANCES);
       this.inventoryTransactions = getStored('inv_transactions', []);
       this.softwareLicenses = getStored('software_licenses', INITIAL_LICENSES);
+      this.supplyInvoices = getStored('supply_invoices', []);
+      this.officialRequests = getStored('official_requests', []);
+      this.itemCatalogs = getStored('item_catalogs', [
+        { id: 'cat-item-1', name: 'ذاكرة وصول عشوائي RAM 16GB', item_type: 'قطع غيار', notes: 'أصلية ومتوافقة مع أجهزة الخوادم', is_active: true, created_at: Date.now(), updated_at: Date.now() },
+        { id: 'cat-item-2', name: 'قرص تخزين SSD 1TB NVMe', item_type: 'قطع غيار', notes: 'سرعة عالية للقراءة والكتابة', is_active: true, created_at: Date.now(), updated_at: Date.now() },
+        { id: 'cat-item-3', name: 'ترخيص نظام تشغيل Windows 11 Pro', item_type: 'برمجيات', notes: 'رخصة مؤسسية سنوية', is_active: true, created_at: Date.now(), updated_at: Date.now() },
+        { id: 'cat-item-4', name: 'جهاز حاسوب محمول Dell Latitude', item_type: 'أجهزة', notes: 'جهاز للمهندسين والموظفين', is_active: true, created_at: Date.now(), updated_at: Date.now() },
+      ]);
       this.tickets = getStored('tickets', INITIAL_TICKETS);
       this.ticketHistories = getStored('ticket_histories', []);
       this.ticketPartRequests = getStored('ticket_parts', []);
@@ -187,7 +207,7 @@ export class LocalDatabase {
       const defaultAdminEmp: Employee = {
         id: 'emp-admin-system',
         full_name: 'مدير النظام (المشرف العام)',
-        phone_number: '+966500000000',
+        phone_number: '',
         employee_code: 'ADMIN-01',
         organizational_unit_id: '',
         job_position_id: '',
@@ -197,6 +217,13 @@ export class LocalDatabase {
         server_version: 1,
         is_deleted: false,
       };
+
+      // Clean any legacy placeholder phone numbers in stored employees
+      this.employees.forEach((e) => {
+        if (e.phone_number === '+966500000000') {
+          e.phone_number = '';
+        }
+      });
 
       const initialUser = this.users.find((u) => !u.is_deleted) || defaultAdminUser;
       const initialEmp = this.employees.find((e) => e.id === initialUser.employee_id) || defaultAdminEmp;
@@ -225,6 +252,9 @@ export class LocalDatabase {
       setStored('inv_balances', this.inventoryBalances);
       setStored('inv_transactions', this.inventoryTransactions);
       setStored('software_licenses', this.softwareLicenses);
+      setStored('supply_invoices', this.supplyInvoices);
+      setStored('official_requests', this.officialRequests);
+      setStored('item_catalogs', this.itemCatalogs);
       setStored('tickets', this.tickets);
       setStored('ticket_histories', this.ticketHistories);
       setStored('ticket_parts', this.ticketPartRequests);
@@ -247,10 +277,77 @@ export class LocalDatabase {
     if (targetUser) {
       const emp = this.employees.find((e) => e.id === targetUser.employee_id);
       this.currentUser = { ...targetUser, employee: emp };
-    } else if (this.currentUser) {
-      this.currentUser = { ...this.currentUser, role };
+    } else {
+      const roleTitles: Record<UserRole, string> = {
+        system_admin: 'مدير النظام (المشرف العام)',
+        network_engineer: 'مهندس شبكات',
+        support_engineer: 'مهندس دعم فني',
+        specialist_employee: 'أخصائي مستفيد',
+        approval_authority: 'سلطة الاعتماد والموافقة',
+      };
+      const empId = `emp-role-${role}`;
+      let emp = this.employees.find((e) => e.id === empId);
+      if (!emp) {
+        emp = {
+          id: empId,
+          full_name: roleTitles[role] || 'مستخدم النظام',
+          phone_number: '',
+          employee_code: role.toUpperCase().slice(0, 8),
+          organizational_unit_id: '',
+          job_position_id: '',
+          is_active: true,
+          created_at: Date.now(),
+          updated_at: Date.now(),
+          server_version: 1,
+          is_deleted: false,
+        };
+      }
+      this.currentUser = {
+        id: `usr-role-${role}`,
+        employee_id: emp.id,
+        role: role,
+        failed_attempts: 0,
+        locked_until: null,
+        must_change_pwd: false,
+        created_at: Date.now(),
+        updated_at: Date.now(),
+        server_version: 1,
+        is_deleted: false,
+        employee: emp,
+      };
     }
     this.notify();
+  }
+
+  public setCurrentUserExplicit(user: User, employee?: Employee) {
+    this.currentUser = { ...user, employee };
+    this.notify();
+  }
+
+  public updateUserPassword(userId: string, newPasswordHash: string) {
+    const usr = this.users.find((u) => u.id === userId);
+    if (usr) {
+      usr.setup_code_hash = newPasswordHash;
+      usr.must_change_pwd = false;
+      usr.updated_at = Date.now();
+      if (this.currentUser?.id === userId) {
+        this.currentUser.setup_code_hash = newPasswordHash;
+        this.currentUser.must_change_pwd = false;
+      }
+      this.notify();
+    }
+  }
+
+  public getUsers(): User[] {
+    return this.users.filter((u) => !u.is_deleted);
+  }
+
+  public getInventoryBalances(): InventoryBalance[] {
+    return this.inventoryBalances;
+  }
+
+  public getSoftwareLicenses(): SoftwareLicense[] {
+    return this.softwareLicenses.filter((s) => !s.is_deleted);
   }
 
   public loginWithPhoneAndCode(phone: string, code: string): { success: boolean; message: string; user?: User } {
@@ -431,7 +528,11 @@ export class LocalDatabase {
       }));
   }
 
-  public saveEmployee(emp: Partial<Employee>, assignedRole: UserRole = 'specialist_employee'): { employee: Employee; user: User; setupCode: string } {
+  public saveEmployee(
+    emp: Partial<Employee>,
+    assignedRole: UserRole = 'specialist_employee',
+    permissions?: { can_create_assets?: boolean; can_edit_existing_assets?: boolean }
+  ): { employee: Employee; user: User; setupCode: string } {
     const isNew = !emp.id;
     const now = Date.now();
     let savedEmp: Employee;
@@ -442,8 +543,8 @@ export class LocalDatabase {
       const empId = generateUUID();
       savedEmp = {
         id: empId,
-        full_name: emp.full_name || 'موظف جديد',
-        phone_number: emp.phone_number || '+966500000000',
+        full_name: emp.full_name || '',
+        phone_number: emp.phone_number || '',
         employee_code: emp.employee_code || `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
         organizational_unit_id: emp.organizational_unit_id || this.orgUnits[0]?.id || 'ou-001',
         job_position_id: emp.job_position_id || this.jobPositions[0]?.id || 'jp-003',
@@ -461,6 +562,8 @@ export class LocalDatabase {
         id: empId,
         employee_id: empId,
         role: assignedRole,
+        can_create_assets: permissions?.can_create_assets ?? false,
+        can_edit_existing_assets: permissions?.can_edit_existing_assets ?? false,
         setup_code_hash: setupCode, // Hash representation in local client
         setup_expires_at: now + 86400000, // 24 hours
         failed_attempts: 0,
@@ -487,6 +590,10 @@ export class LocalDatabase {
       const userIdx = this.users.findIndex((u) => u.employee_id === emp.id);
       if (userIdx !== -1) {
         this.users[userIdx].role = assignedRole;
+        if (permissions !== undefined) {
+          this.users[userIdx].can_create_assets = permissions.can_create_assets ?? false;
+          this.users[userIdx].can_edit_existing_assets = permissions.can_edit_existing_assets ?? false;
+        }
         this.users[userIdx].updated_at = now;
         savedUser = this.users[userIdx];
       } else {
@@ -494,6 +601,8 @@ export class LocalDatabase {
           id: emp.id!,
           employee_id: emp.id!,
           role: assignedRole,
+          can_create_assets: permissions?.can_create_assets ?? false,
+          can_edit_existing_assets: permissions?.can_edit_existing_assets ?? false,
           failed_attempts: 0,
           locked_until: null,
           must_change_pwd: false,
@@ -505,9 +614,15 @@ export class LocalDatabase {
         this.users.push(savedUser);
       }
 
+      // If the modified employee is the current logged-in user, keep currentUser state synced
+      if (this.currentUser && (this.currentUser.employee_id === emp.id || this.currentUser.id === savedUser.id)) {
+        this.currentUser = { ...this.currentUser, ...savedUser, employee: savedEmp };
+      }
+
       this.logAudit('UPDATE', 'employees', savedEmp.id, old, savedEmp);
       this.enqueueSync('employees', savedEmp.id, 'update', savedEmp, old.server_version);
     }
+    this.saveToStorage();
     this.notify();
     return { employee: savedEmp, user: savedUser, setupCode };
   }
@@ -705,6 +820,8 @@ export class LocalDatabase {
         purchase_date: asset.purchase_date || null,
         warranty_end_date: asset.warranty_end_date || null,
         notes: asset.notes || null,
+        created_by_user_id: this.currentUser?.id || null,
+        is_synced: false,
         is_active: asset.is_active ?? true,
         created_at: now,
         updated_at: now,
@@ -729,8 +846,36 @@ export class LocalDatabase {
       this.logAudit('UPDATE', 'assets', saved.id, old, saved);
       this.enqueueSync('assets', saved.id, 'update', saved, old.server_version);
     }
+    this.saveToStorage();
     this.notify();
     return saved;
+  }
+
+  /**
+   * Checks if an asset was newly created by the active user and has not been synced yet
+   */
+  public isAssetUnsyncedByCurrentUser(asset: Asset): boolean {
+    if (!this.currentUser) return false;
+    const isMine =
+      asset.created_by_user_id === this.currentUser.id ||
+      asset.created_by_user_id === this.currentUser.employee_id;
+    if (!isMine) return false;
+    const hasPendingSync = this.syncQueue.some(
+      (q) => q.entity_type === 'assets' && q.entity_id === asset.id && q.status === 'pending'
+    );
+    return asset.is_synced === false || asset.server_version === 0 || hasPendingSync;
+  }
+
+  /**
+   * Marks asset as synced to cloud Firestore
+   */
+  public markAssetAsSynced(assetId: string): void {
+    const idx = this.assets.findIndex((a) => a.id === assetId);
+    if (idx !== -1) {
+      this.assets[idx].is_synced = true;
+      this.assets[idx].server_version = Math.max(1, this.assets[idx].server_version + 1);
+      this.saveToStorage();
+    }
   }
 
   public deleteAsset(id: string): boolean {
@@ -807,7 +952,7 @@ export class LocalDatabase {
       this.inventoryBalances.push({
         item_id: saved.id,
         location_id: defaultLoc,
-        quantity_on_hand: initialQty,
+        quantity_on_hand: 0,
         quantity_reserved: 0,
         server_version: 0,
       });
@@ -1017,6 +1162,281 @@ export class LocalDatabase {
     return this.inventoryTransactions;
   }
 
+  // --- Warehouse Supply Invoices (عمليات التوريد المخزني) ---
+  public saveSupplyInvoice(
+    invoice: Partial<InventorySupplyInvoice>,
+    items: { inventory_item_id: string; unit_price: number; quantity: number; notes?: string }[]
+  ): InventorySupplyInvoice {
+    const isNew = !invoice.id;
+    const now = Date.now();
+    let saved: InventorySupplyInvoice;
+
+    const invoiceId = invoice.id || generateUUID();
+    const invoiceItems: InventorySupplyInvoiceItem[] = items.map((l) => ({
+      id: generateUUID(),
+      invoice_id: invoiceId,
+      inventory_item_id: l.inventory_item_id,
+      unit_price: l.unit_price,
+      quantity: l.quantity,
+      notes: l.notes || null,
+    }));
+
+    if (isNew) {
+      saved = {
+        id: invoiceId,
+        invoice_number: invoice.invoice_number || `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+        invoice_date: invoice.invoice_date || now,
+        supplier: invoice.supplier || 'مورد عام',
+        paid_amount: invoice.paid_amount || 0,
+        total_amount: invoice.total_amount || 0,
+        currency: invoice.currency || 'يمني',
+        responsible_employee_id: invoice.responsible_employee_id || this.employees[0]?.id || '',
+        status: invoice.status || 'إدخال أولي',
+        official_request_id: invoice.official_request_id || null,
+        notes: invoice.notes || null,
+        created_at: now,
+        items: invoiceItems,
+      };
+      this.supplyInvoices.unshift(saved);
+      this.logAudit('CREATE', 'inventory_supply_invoices', saved.id, null, saved);
+    } else {
+      const idx = this.supplyInvoices.findIndex((i) => i.id === invoice.id);
+      if (idx === -1) throw new Error('فاتورة التوريد غير موجودة');
+      const old = this.supplyInvoices[idx];
+
+      if (old.status === 'معتمدة' || old.status === 'ملغية') {
+        throw new Error('لا يمكن تعديل بيانات الفاتورة أو الأصناف عندما تكون الفاتورة معتمدة أو ملغية. يجب إعادتها لحالة إدخال أولي للتعديل.');
+      }
+
+      saved = {
+        ...old,
+        ...invoice,
+        updated_at: now,
+        items: invoiceItems,
+      };
+      this.supplyInvoices[idx] = saved;
+      this.logAudit('UPDATE', 'inventory_supply_invoices', saved.id, old, saved);
+    }
+
+    // Stock balance is NOT added in "إدخال أولي".
+    // Stock is only added when System Admin approves the invoice (status = 'معتمدة').
+
+    this.notify();
+    return saved;
+  }
+
+  public updateSupplyInvoiceStatus(id: string, newStatus: InvoiceStatus): InventorySupplyInvoice {
+    const idx = this.supplyInvoices.findIndex((i) => i.id === id);
+    if (idx === -1) throw new Error('فاتورة التوريد غير موجودة');
+    const old = this.supplyInvoices[idx];
+
+    if (this.currentUser?.role !== 'system_admin') {
+      throw new Error('تحديث حالة الفاتورة مقصور على مدير النظام فقط (System Admin)');
+    }
+
+    // When approving invoice ("معتمدة"): add items to inventory stock and mark linked official request as 'مكتمل'!
+    if (newStatus === 'معتمدة' && old.status !== 'معتمدة') {
+      if (old.official_request_id) {
+        const reqIdx = this.officialRequests.findIndex((r) => r.id === old.official_request_id);
+        if (reqIdx !== -1) {
+          this.officialRequests[reqIdx].status = 'مكتمل';
+          this.officialRequests[reqIdx].updated_at = Date.now();
+        }
+      }
+
+      const defaultLoc = this.stockLocations[0]?.id || 'loc-001';
+      if (old.items && old.items.length > 0) {
+        old.items.forEach((li) => {
+          if (li.quantity > 0) {
+            let targetItemId = li.inventory_item_id;
+            let matchedInvItem = this.inventoryItems.find((i) => i.id === targetItemId || i.name_ar === targetItemId);
+            if (!matchedInvItem) {
+              const master = this.itemCatalogs.find((m) => m.id === targetItemId || m.name === targetItemId);
+              const itemName = master ? master.name : targetItemId;
+              const itemMode = master?.item_type === 'برمجيات' ? 'license' : 'quantity';
+              matchedInvItem = this.saveInventoryItem(
+                {
+                  name_ar: itemName,
+                  tracking_mode: itemMode,
+                  category_id: this.inventoryCategories[0]?.id || 'cat-001',
+                },
+                0
+              );
+            }
+            targetItemId = matchedInvItem.id;
+            li.inventory_item_id = targetItemId;
+
+            try {
+              this.recordTransaction({
+                item_id: targetItemId,
+                location_id: defaultLoc,
+                transaction_type: 'receipt',
+                quantity: li.quantity,
+                reference_type: 'supply_invoice',
+                reference_id: old.id,
+                notes: `توريد مخزني (اعتماد فاتورة رقم ${old.invoice_number}) - سعر الوحدة: ${li.unit_price}`,
+                created_by: this.currentUser?.id || 'admin',
+              });
+            } catch (e) {
+              console.warn('Supply invoice balance update warning:', e);
+            }
+          }
+        });
+      }
+    }
+
+    const updated: InventorySupplyInvoice = {
+      ...old,
+      status: newStatus,
+      updated_at: Date.now(),
+    };
+
+    this.supplyInvoices[idx] = updated;
+    this.logAudit('UPDATE_STATUS', 'inventory_supply_invoices', id, old, updated);
+    this.notify();
+    return updated;
+  }
+
+  public deleteSupplyInvoice(id: string): boolean {
+    const idx = this.supplyInvoices.findIndex((i) => i.id === id);
+    if (idx === -1) return false;
+    const old = this.supplyInvoices[idx];
+
+    if (old.status === 'معتمدة') {
+      throw new Error('لا يمكن حذف فاتورة معتمدة تم توريد أصنافها للمخزون');
+    }
+
+    this.supplyInvoices.splice(idx, 1);
+    this.logAudit('DELETE', 'inventory_supply_invoices', id, old, null);
+    this.notify();
+    return true;
+  }
+
+  public getSupplyInvoices(): InventorySupplyInvoice[] {
+    return this.supplyInvoices;
+  }
+
+  // --- Official Requests (الطلبات الرسمية) ---
+  public saveOfficialRequest(
+    req: Partial<OfficialRequest>,
+    lines: { item_description: string; quantity: number; notes?: string }[]
+  ): OfficialRequest {
+    const isNew = !req.id;
+    const now = Date.now();
+    let saved: OfficialRequest;
+
+    const reqId = req.id || generateUUID();
+    const reqLines: OfficialRequestItem[] = lines.map((l) => ({
+      id: generateUUID(),
+      request_id: reqId,
+      item_description: l.item_description,
+      quantity: l.quantity,
+      notes: l.notes || null,
+    }));
+
+    if (isNew) {
+      saved = {
+        id: reqId,
+        request_number: req.request_number || `REQ-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`,
+        request_date: req.request_date || now,
+        submitted_to_employee_id: req.submitted_to_employee_id || this.employees[0]?.id || '',
+        request_type: req.request_type || 'قطع غيار',
+        status: req.status || 'تم التقديم',
+        status_notes: req.status_notes || null,
+        general_notes: req.general_notes || null,
+        created_at: now,
+        updated_at: now,
+        lines: reqLines,
+      };
+      this.officialRequests.unshift(saved);
+      this.logAudit('CREATE', 'official_requests', saved.id, null, saved);
+    } else {
+      const idx = this.officialRequests.findIndex((r) => r.id === req.id);
+      if (idx === -1) throw new Error('الطلب الرسمي غير موجود');
+      const old = this.officialRequests[idx];
+      if (old.status === 'اعتماد' || old.status === 'مكتمل') {
+        throw new Error('لا يمكن تعديل طلب رسمي حالته معتمدة أو مكتملة.');
+      }
+      saved = {
+        ...old,
+        ...req,
+        updated_at: now,
+        lines: reqLines,
+      };
+      this.officialRequests[idx] = saved;
+      this.logAudit('UPDATE', 'official_requests', saved.id, old, saved);
+    }
+
+    this.notify();
+    return saved;
+  }
+
+  public getOfficialRequests(): OfficialRequest[] {
+    return this.officialRequests;
+  }
+
+  public deleteOfficialRequest(id: string): boolean {
+    const idx = this.officialRequests.findIndex((r) => r.id === id);
+    if (idx === -1) return false;
+    const old = this.officialRequests[idx];
+    if (old.status === 'اعتماد' || old.status === 'مكتمل') {
+      throw new Error('لا يمكن حذف طلب رسمي معتمد أو مكتمل.');
+    }
+    this.officialRequests.splice(idx, 1);
+    this.logAudit('DELETE', 'official_requests', id, old, null);
+    this.notify();
+    return true;
+  }
+
+  // --- Item Catalogs / Master Parts (إدارة وتهيئة القطع والأصناف الأساسية) ---
+  public getItemCatalogs(): ItemCatalog[] {
+    return this.itemCatalogs;
+  }
+
+  public saveItemCatalog(item: Partial<ItemCatalog>): ItemCatalog {
+    const isNew = !item.id;
+    const now = Date.now();
+    let saved: ItemCatalog;
+
+    if (isNew) {
+      saved = {
+        id: generateUUID(),
+        name: item.name || 'قطعة أو صنف جديد',
+        item_type: item.item_type || 'قطع غيار',
+        notes: item.notes || null,
+        is_active: item.is_active ?? true,
+        created_at: now,
+        updated_at: now,
+      };
+      this.itemCatalogs.push(saved);
+      this.logAudit('CREATE', 'item_catalogs', saved.id, null, saved);
+    } else {
+      const idx = this.itemCatalogs.findIndex((i) => i.id === item.id);
+      if (idx === -1) throw new Error('القطعة غير موجودة');
+      const old = this.itemCatalogs[idx];
+      saved = {
+        ...old,
+        ...item,
+        updated_at: now,
+      };
+      this.itemCatalogs[idx] = saved;
+      this.logAudit('UPDATE', 'item_catalogs', saved.id, old, saved);
+    }
+
+    this.notify();
+    return saved;
+  }
+
+  public deleteItemCatalog(id: string): boolean {
+    const idx = this.itemCatalogs.findIndex((i) => i.id === id);
+    if (idx === -1) return false;
+    const old = this.itemCatalogs[idx];
+    this.itemCatalogs.splice(idx, 1);
+    this.logAudit('DELETE', 'item_catalogs', id, old, null);
+    this.notify();
+    return true;
+  }
+
   // --- Maintenance Tickets & State Machine ---
   public getTickets(): (MaintenanceTicket & {
     requester?: Employee;
@@ -1033,6 +1453,41 @@ export class LocalDatabase {
         asset: this.assets.find((a) => a.id === t.asset_id),
         partRequests: this.ticketPartRequests.filter((pr) => pr.ticket_id === t.id),
       }));
+  }
+
+  public getTicketById(id: string): (MaintenanceTicket & {
+    requester?: Employee;
+    technician?: Employee;
+    asset?: Asset;
+    partRequests?: TicketPartRequest[];
+  }) | null {
+    const list = this.getTickets();
+    return list.find((t) => t.id === id) || null;
+  }
+
+  public assignTicket(ticketId: string, technicianId: string | null, note?: string): MaintenanceTicket & {
+    requester?: Employee;
+    technician?: Employee;
+    asset?: Asset;
+    partRequests?: TicketPartRequest[];
+  } {
+    const idx = this.tickets.findIndex((t) => t.id === ticketId);
+    if (idx === -1) throw new Error('تذكرة الصيانة غير موجودة');
+    const old = this.tickets[idx];
+    const tech = technicianId ? this.employees.find((e) => e.id === technicianId) : null;
+    const actionDesc = tech ? `تعيين المهندس: ${tech.full_name}` : 'إلغاء تعيين المهندس';
+    const now = Date.now();
+    const updated: MaintenanceTicket = {
+      ...old,
+      assigned_technician_id: technicianId || null,
+      updated_at: now,
+    };
+    this.tickets[idx] = updated;
+    this.addTicketHistory(ticketId, old.status, old.status, actionDesc, note || actionDesc);
+    this.logAudit('UPDATE', 'maintenance_tickets', ticketId, old, updated);
+    this.enqueueSync('maintenance_tickets', ticketId, 'update', updated, old.server_version);
+    this.notify();
+    return this.getTicketById(ticketId)!;
   }
 
   public saveTicket(ticket: Partial<MaintenanceTicket>): MaintenanceTicket {
@@ -1414,21 +1869,42 @@ export class LocalDatabase {
 
     for (const op of pendingItems) {
       try {
-        // Check conflict condition simulation: if entity has a simulated collision
-        if (op.operation_type === 'update' && op.base_server_version > 10) {
-          op.status = 'conflict';
-          op.last_error = 'تعارض: الإصدار الموجود على الخادم أحدث من النسخة المحلية المتزامنة';
-          conflicts++;
-        } else {
-          op.status = 'synced';
-          pushed++;
-          // Bump server version locally
-          this.bumpLocalVersion(op.entity_type, op.entity_id);
+        let payload: any = {};
+        try {
+          payload = JSON.parse(op.payload_json);
+        } catch {
+          payload = {};
         }
+
+        const docRef = doc(firestoreDb, op.entity_type, op.entity_id);
+        if (op.operation_type === 'soft_delete') {
+          await setDoc(docRef, { ...payload, is_deleted: true, _updated_at: Date.now() }, { merge: true });
+        } else {
+          await setDoc(docRef, { ...payload, is_deleted: false, _synced_at: Date.now() }, { merge: true });
+        }
+
+        op.status = 'synced';
+        pushed++;
+        this.bumpLocalVersion(op.entity_type, op.entity_id);
       } catch (err: any) {
+        console.warn('Sync failed for item:', op.id, err);
         op.status = 'failed';
-        op.last_error = err.message || 'فشل الاتصال بالخادم';
+        op.last_error = err.message || 'فشل الاتصال بـ Cloud Firestore';
       }
+    }
+
+    try {
+      await setDoc(
+        doc(firestoreDb, 'system_metadata', 'app_state'),
+        {
+          last_sync_at: new Date().toISOString(),
+          last_pushed_count: pushed,
+          device_id: this.metadata.device_id,
+        },
+        { merge: true }
+      );
+    } catch (e) {
+      console.warn('Could not update system_metadata in Firestore', e);
     }
 
     this.metadata.last_sync_at = new Date().toISOString();

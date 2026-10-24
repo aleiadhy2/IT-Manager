@@ -1,0 +1,89 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny all for unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    match /organizational_units/{id} {
+      allow read, write: if true;
+    }
+
+    match /job_positions/{id} {
+      allow read, write: if true;
+    }
+
+    match /employees/{id} {
+      allow read, write: if true;
+    }
+
+    match /users/{id} {
+      allow read, write: if true;
+    }
+
+    match /asset_types/{id} {
+      allow read, write: if true;
+    }
+
+    match /asset_field_definitions/{id} {
+      allow read, write: if true;
+    }
+
+    match /asset_field_options/{id} {
+      allow read, write: if true;
+    }
+
+    match /assets/{id} {
+      allow read, write: if true;
+    }
+
+    match /maintenance_tickets/{id} {
+      allow read, write: if true;
+    }
+
+    match /ticket_histories/{id} {
+      allow read, write: if true;
+    }
+
+    match /ticket_part_requests/{id} {
+      allow read, write: if true;
+    }
+
+    match /inventory_categories/{id} {
+      allow read, write: if true;
+    }
+
+    match /inventory_items/{id} {
+      allow read, write: if true;
+    }
+
+    match /inventory_stock_locations/{id} {
+      allow read, write: if true;
+    }
+
+    match /inventory_balances/{id} {
+      allow read, write: if true;
+    }
+
+    match /inventory_transactions/{id} {
+      allow read, write: if true;
+    }
+
+    match /software_licenses/{id} {
+      allow read, write: if true;
+    }
+
+    match /audit_logs/{id} {
+      allow read, write: if true;
+    }
+
+    match /in_app_notifications/{id} {
+      allow read, write: if true;
+    }
+
+    match /system_metadata/{id} {
+      allow read, write: if true;
+    }
+  }
+}

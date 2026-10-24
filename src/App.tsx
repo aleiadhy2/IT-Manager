@@ -12,6 +12,7 @@ import { TicketsView } from './components/TicketsView';
 import { AssetsView } from './components/AssetsView';
 import { InventoryView } from './components/InventoryView';
 import { OrgEmployeesView } from './components/OrgEmployeesView';
+import { OfficialRequestsView } from './components/OfficialRequestsView';
 import { SettingsView } from './components/SettingsView';
 import { SyncDashboardView } from './components/SyncDashboardView';
 import { NotificationDrawer } from './components/NotificationDrawer';
@@ -39,6 +40,24 @@ export default function App() {
     });
     return () => unsubscribe();
   }, []);
+
+  // Enforce role-based tab access control
+  const currentUser = db.getCurrentUser();
+  const currentRole = currentUser?.role || 'system_admin';
+
+  useEffect(() => {
+    const roleAllowedTabs: Record<string, string[]> = {
+      system_admin: ['dashboard', 'tickets', 'assets', 'inventory', 'org_employees', 'official_requests', 'sync_dashboard', 'settings', 'form_builder'],
+      network_engineer: ['dashboard', 'tickets', 'assets', 'sync_dashboard'],
+      support_engineer: ['dashboard', 'tickets', 'assets', 'sync_dashboard'],
+      specialist_employee: ['dashboard', 'tickets', 'assets'],
+      approval_authority: ['dashboard', 'tickets', 'assets', 'sync_dashboard'],
+    };
+    const allowed = roleAllowedTabs[currentRole] || ['dashboard'];
+    if (!allowed.includes(currentTab)) {
+      setCurrentTab('dashboard');
+    }
+  }, [currentRole, currentTab]);
 
   const syncStats = db.getSyncStats();
   const unreadNotifications = db.getNotifications().filter((n) => !n.is_read).length;
@@ -126,6 +145,8 @@ export default function App() {
           {currentTab === 'inventory' && <InventoryView />}
 
           {currentTab === 'org_employees' && <OrgEmployeesView />}
+
+          {currentTab === 'official_requests' && <OfficialRequestsView />}
 
           {(currentTab === 'settings' || currentTab === 'form_builder') && (
             <SettingsView />
