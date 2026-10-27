@@ -654,8 +654,8 @@ export class LocalDatabase {
   }
 
   // --- Dynamic Asset Types & Form Engine ---
-  public getAssetTypes(): AssetType[] {
-    return this.assetTypes.filter((t) => !t.is_deleted);
+  public getAssetTypes(activeOnly: boolean = false): AssetType[] {
+    return this.assetTypes.filter((t) => !t.is_deleted && (!activeOnly || t.is_active));
   }
 
   public saveAssetType(type: Partial<AssetType>): AssetType {
@@ -894,11 +894,82 @@ export class LocalDatabase {
     return this.inventoryCategories.filter((c) => !c.is_deleted);
   }
 
+  public cleanupDuplicateInventoryItems(): void {
+    const active = this.inventoryItems.filter((i) => !i.is_deleted);
+    const seenNames = new Map<string, InventoryItem>();
+    let modified = false;
+
+    for (const item of active) {
+      const normName = item.name_ar.trim().toLowerCase();
+      if (!seenNames.has(normName)) {
+        seenNames.set(normName, item);
+      } else {
+        const primary = seenNames.get(normName)!;
+
+        // Merge balances
+        const dupBalances = this.inventoryBalances.filter((b) => b.item_id === item.id);
+        dupBalances.forEach((dupBal) => {
+          let primBal = this.inventoryBalances.find(
+            (b) => b.item_id === primary.id && b.location_id === dupBal.location_id
+          );
+          if (!primBal) {
+            primBal = {
+              item_id: primary.id,
+              location_id: dupBal.location_id,
+              quantity_on_hand: 0,
+              quantity_reserved: 0,
+              server_version: 0,
+            };
+            this.inventoryBalances.push(primBal);
+          }
+          primBal.quantity_on_hand += dupBal.quantity_on_hand;
+          primBal.quantity_reserved += dupBal.quantity_reserved;
+        });
+        this.inventoryBalances = this.inventoryBalances.filter((b) => b.item_id !== item.id);
+
+        // Re-assign transactions
+        this.inventoryTransactions.forEach((tx) => {
+          if (tx.item_id === item.id) {
+            tx.item_id = primary.id;
+          }
+        });
+
+        // Re-assign supply invoices items
+        this.supplyInvoices.forEach((inv) => {
+          inv.items?.forEach((li) => {
+            if (li.inventory_item_id === item.id) {
+              li.inventory_item_id = primary.id;
+            }
+          });
+        });
+
+        // Re-assign ticket part requests
+        this.ticketPartRequests.forEach((pr) => {
+          pr.lines?.forEach((l) => {
+            if (l.inventory_item_id === item.id) {
+              l.inventory_item_id = primary.id;
+            }
+          });
+        });
+
+        // Mark duplicate as deleted
+        item.is_deleted = true;
+        item.updated_at = Date.now();
+        modified = true;
+      }
+    }
+
+    if (modified) {
+      this.saveToStorage();
+    }
+  }
+
   public getInventoryItems(): (InventoryItem & {
     category?: InventoryCategory;
     balance?: { onHand: number; reserved: number };
     license?: SoftwareLicense;
   })[] {
+    this.cleanupDuplicateInventoryItems();
     return this.inventoryItems
       .filter((i) => !i.is_deleted)
       .map((item) => {
@@ -926,6 +997,33 @@ export class LocalDatabase {
     let saved: InventoryItem;
 
     if (isNew) {
+      const existingByName = item.name_ar
+        ? this.inventoryItems.find(
+            (i) => !i.is_deleted && i.name_ar.trim().toLowerCase() === item.name_ar!.trim().toLowerCase()
+          )
+        : null;
+
+      if (existingByName) {
+        saved = { ...existingByName, ...item, updated_at: now };
+        const eIdx = this.inventoryItems.findIndex((i) => i.id === existingByName.id);
+        this.inventoryItems[eIdx] = saved;
+
+        if (initialQty > 0) {
+          const defaultLoc = this.stockLocations[0]?.id || 'loc-001';
+          this.recordTransaction({
+            item_id: saved.id,
+            location_id: defaultLoc,
+            transaction_type: 'receipt',
+            quantity: initialQty,
+            notes: 'إضافة كمية جديدة إلى رصيد الصنف الموجود مسبقاً',
+            created_by: this.currentUser?.id || 'admin',
+          });
+        }
+        this.saveToStorage();
+        this.notify();
+        return saved;
+      }
+
       saved = {
         id: generateUUID(),
         sku: item.sku || `SKU-${Date.now().toString().slice(-6)}`,
@@ -1155,11 +1253,36 @@ export class LocalDatabase {
     return newTx;
   }
 
-  public getTransactions(itemId?: string): InventoryTransaction[] {
+  public getTransactions(itemId?: string): (InventoryTransaction & {
+    item?: InventoryItem;
+    user?: Employee;
+    invoice?: InventorySupplyInvoice;
+    ticket?: MaintenanceTicket;
+  })[] {
+    let list = this.inventoryTransactions;
     if (itemId) {
-      return this.inventoryTransactions.filter((t) => t.item_id === itemId);
+      list = list.filter((t) => t.item_id === itemId);
     }
-    return this.inventoryTransactions;
+    return list.map((tx) => {
+      const itm = this.inventoryItems.find((i) => i.id === tx.item_id);
+      const user = this.employees.find((e) => e.id === tx.created_by) || this.employees[0];
+      const invoice =
+        tx.reference_type === 'supply_invoice' && tx.reference_id
+          ? this.supplyInvoices.find((inv) => inv.id === tx.reference_id)
+          : undefined;
+      const ticket =
+        tx.reference_type === 'ticket' && tx.reference_id
+          ? this.tickets.find((t) => t.id === tx.reference_id)
+          : undefined;
+
+      return {
+        ...tx,
+        item: itm,
+        user,
+        invoice,
+        ticket,
+      };
+    });
   }
 
   // --- Warehouse Supply Invoices (عمليات التوريد المخزني) ---
@@ -1249,16 +1372,26 @@ export class LocalDatabase {
         old.items.forEach((li) => {
           if (li.quantity > 0) {
             let targetItemId = li.inventory_item_id;
-            let matchedInvItem = this.inventoryItems.find((i) => i.id === targetItemId || i.name_ar === targetItemId);
+            const master = this.itemCatalogs.find((m) => m.id === targetItemId || m.name === targetItemId);
+            const itemName = (master ? master.name : targetItemId).trim();
+
+            let matchedInvItem = this.inventoryItems.find(
+              (i) =>
+                !i.is_deleted &&
+                (i.id === targetItemId ||
+                  i.name_ar.trim().toLowerCase() === itemName.toLowerCase() ||
+                  (master && i.name_ar.trim().toLowerCase() === master.name.trim().toLowerCase()))
+            );
+
             if (!matchedInvItem) {
-              const master = this.itemCatalogs.find((m) => m.id === targetItemId || m.name === targetItemId);
-              const itemName = master ? master.name : targetItemId;
               const itemMode = master?.item_type === 'برمجيات' ? 'license' : 'quantity';
               matchedInvItem = this.saveInventoryItem(
                 {
                   name_ar: itemName,
                   tracking_mode: itemMode,
                   category_id: this.inventoryCategories[0]?.id || 'cat-001',
+                  unit_of_measure: 'قطعة',
+                  minimum_stock: 5,
                 },
                 0
               );
@@ -1274,7 +1407,7 @@ export class LocalDatabase {
                 quantity: li.quantity,
                 reference_type: 'supply_invoice',
                 reference_id: old.id,
-                notes: `توريد مخزني (اعتماد فاتورة رقم ${old.invoice_number}) - سعر الوحدة: ${li.unit_price}`,
+                notes: `توريد مخزني (اعتماد فاتورة رقم ${old.invoice_number}) - المورد: ${old.supplier} - سعر الوحدة: ${li.unit_price} ${old.currency}`,
                 created_by: this.currentUser?.id || 'admin',
               });
             } catch (e) {
@@ -1534,6 +1667,19 @@ export class LocalDatabase {
       const idx = this.tickets.findIndex((t) => t.id === ticket.id);
       if (idx === -1) throw new Error('Ticket not found');
       const old = this.tickets[idx];
+
+      const currentRole = this.currentUser?.role;
+      // 1. Engineers and technicians can NEVER edit the ticket itself
+      if (currentRole === 'network_engineer' || currentRole === 'support_engineer') {
+        throw new Error('لا تملك صلاحية المهندس أو الفني تعديل بيانات بلاغ الصيانة الأساسية');
+      }
+      // 2. The specialist employee (requester) cannot edit after ticket has been accepted or assigned
+      if (currentRole === 'specialist_employee') {
+        if (old.assigned_technician_id || old.status !== 'submitted') {
+          throw new Error('لا يمكن للموظف صاحب البلاغ تعديله بعد قبوله أو إحالته لمهندس أو فني الصيانة');
+        }
+      }
+
       saved = { ...old, ...ticket, updated_at: now };
       this.tickets[idx] = saved;
       this.logAudit('UPDATE', 'maintenance_tickets', saved.id, old, saved);
@@ -1622,8 +1768,8 @@ export class LocalDatabase {
 
       case 'approve_parts':
       case 'partial_approve_parts':
-        if (role !== 'system_admin' && role !== 'approval_authority') {
-          throw new Error('فقط صاحب صلاحية الاعتماد (Approval Authority) أو مدير النظام يمكنه اعتماد قطع الغيار');
+        if (role !== 'system_admin') {
+          throw new Error('فقط مدير النظام (System Admin) يملك صلاحية اعتماد قطع الغيار');
         }
         toStatus = action === 'approve_parts' ? 'parts_approved' : 'parts_partially_approved';
 
@@ -1631,12 +1777,15 @@ export class LocalDatabase {
         const pendingReq = this.ticketPartRequests.find((pr) => pr.ticket_id === ticketId && pr.status === 'pending');
         if (pendingReq) {
           pendingReq.status = action === 'approve_parts' ? 'approved' : 'partially_approved';
-          pendingReq.reviewed_by = this.currentUser?.id || 'authority';
+          pendingReq.reviewed_by = this.currentUser?.id || 'admin';
           pendingReq.reviewed_at = now;
-          pendingReq.review_notes = payload.comment || 'تم الاعتماد';
+          pendingReq.review_notes = payload.comment || (action === 'approve_parts' ? 'تم الاعتماد الكامل لقطع الغيار' : 'تم الاعتماد الجزئي لقطع الغيار');
 
           pendingReq.lines?.forEach((line) => {
-            const approvedQty = action === 'approve_parts' ? line.quantity_requested : (payload.partLines?.find((p) => p.itemId === line.inventory_item_id)?.approvedQty ?? line.quantity_requested);
+            const matchedParam = payload.partLines?.find((p) => p.itemId === line.inventory_item_id);
+            const approvedQty = matchedParam?.approvedQty !== undefined
+              ? matchedParam.approvedQty
+              : (action === 'approve_parts' ? line.quantity_requested : line.quantity_requested);
             line.quantity_approved = approvedQty;
             if (approvedQty > 0) {
               const defaultLoc = this.stockLocations[0]?.id || 'loc-001';
@@ -1649,7 +1798,7 @@ export class LocalDatabase {
                   reference_type: 'ticket',
                   reference_id: ticketId,
                   notes: `حجز لتذكرة صيانة ${ticket.ticket_number}`,
-                  created_by: this.currentUser?.id || 'authority',
+                  created_by: this.currentUser?.id || 'admin',
                 });
               } catch (e) {
                 console.warn('Reservation warning:', e);
@@ -1660,10 +1809,18 @@ export class LocalDatabase {
         break;
 
       case 'reject_parts':
-        if (role !== 'system_admin' && role !== 'approval_authority') {
-          throw new Error('فقط صاحب صلاحية الاعتماد أو مدير النظام يمكنه رفض طلب قطع الغيار');
+        if (role !== 'system_admin') {
+          throw new Error('فقط مدير النظام (System Admin) يملك صلاحية إرجاع أو رفض طلب قطع الغيار');
         }
         toStatus = 'parts_rejected';
+        const pendingReqReject = this.ticketPartRequests.find((pr) => pr.ticket_id === ticketId && pr.status === 'pending');
+        if (pendingReqReject) {
+          pendingReqReject.status = 'rejected';
+          pendingReqReject.reviewed_by = this.currentUser?.id || 'admin';
+          pendingReqReject.reviewed_at = now;
+          pendingReqReject.review_notes = payload.returnReason || payload.comment || 'تم إرجاع طلب قطع الغيار للمراجعة من قبل مدير النظام';
+        }
+        ticket.return_reason = payload.returnReason || payload.comment || 'تم إرجاع طلب قطع الغيار للمراجعة والتعديل';
         break;
 
       case 'submit_completion':
@@ -1727,7 +1884,25 @@ export class LocalDatabase {
         break;
 
       case 'cancel':
+        if (role !== 'system_admin') {
+          throw new Error('إلغاء العملية مقصور على صلاحية مدير النظام فقط');
+        }
         toStatus = 'cancelled';
+        // Release any reserved inventory parts if cancellation happens after approval
+        const reservedReq = this.ticketPartRequests.find(
+          (pr) => pr.ticket_id === ticketId && (pr.status === 'approved' || pr.status === 'partially_approved')
+        );
+        if (reservedReq && reservedReq.lines) {
+          reservedReq.lines.forEach((line) => {
+            const qty = line.quantity_approved || 0;
+            if (qty > 0) {
+              const bal = this.inventoryBalances.find((b) => b.item_id === line.inventory_item_id);
+              if (bal) {
+                bal.quantity_reserved = Math.max(0, bal.quantity_reserved - qty);
+              }
+            }
+          });
+        }
         break;
 
       case 'resubmit':

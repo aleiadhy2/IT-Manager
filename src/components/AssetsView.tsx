@@ -90,7 +90,7 @@ export const AssetsView: React.FC<AssetsViewProps> = () => {
 
   const currentUser = db.getCurrentUser();
   const assets = db.getAssets();
-  const assetTypes = db.getAssetTypes();
+  const assetTypes = db.getAssetTypes(true);
   const employees = db.getEmployees();
   const orgUnits = db.getOrgUnits();
   const allFieldDefinitions = db.getFieldDefinitions();

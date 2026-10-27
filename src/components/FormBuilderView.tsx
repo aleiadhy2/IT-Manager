@@ -22,7 +22,7 @@ import { db } from '../data/localDb';
 import { AssetFieldDataType, AssetType, AssetFieldDefinition, AssetFieldOption } from '../types';
 
 export const FormBuilderView: React.FC = () => {
-  const assetTypes = db.getAssetTypes();
+  const assetTypes = db.getAssetTypes(false);
   const [selectedTypeId, setSelectedTypeId] = useState<string>(assetTypes[0]?.id || '');
   const [showNewTypeModal, setShowNewTypeModal] = useState(false);
   const [showNewFieldModal, setShowNewFieldModal] = useState(false);
@@ -31,6 +31,7 @@ export const FormBuilderView: React.FC = () => {
   const [newTypeCode, setNewTypeCode] = useState('');
   const [newTypeName, setNewTypeName] = useState('');
   const [newTypeIcon, setNewTypeIcon] = useState('Server');
+  const [newTypeIsActive, setNewTypeIsActive] = useState(true);
 
   // New Field state
   const [fieldKey, setFieldKey] = useState('');
@@ -112,6 +113,7 @@ export const FormBuilderView: React.FC = () => {
     setNewTypeCode('');
     setNewTypeName('');
     setNewTypeIcon('Server');
+    setNewTypeIsActive(true);
     setShowNewTypeModal(true);
   };
 
@@ -120,7 +122,20 @@ export const FormBuilderView: React.FC = () => {
     setNewTypeCode(t.code);
     setNewTypeName(t.name_ar);
     setNewTypeIcon(t.icon_key);
+    setNewTypeIsActive(t.is_active ?? true);
     setShowNewTypeModal(true);
+  };
+
+  const handleToggleActiveType = (type: AssetType, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      db.saveAssetType({
+        id: type.id,
+        is_active: !(type.is_active ?? true),
+      });
+    } catch (err: any) {
+      alert(err.message || 'خطأ أثناء تغيير حالة القالب');
+    }
   };
 
   const handleDeleteType = () => {
@@ -134,7 +149,7 @@ export const FormBuilderView: React.FC = () => {
         db.deleteAssetType(editingType.id);
         setShowNewTypeModal(false);
         setEditingType(null);
-        const remaining = db.getAssetTypes();
+        const remaining = db.getAssetTypes(false);
         if (remaining.length > 0) {
           setSelectedTypeId(remaining[0].id);
         }
@@ -211,6 +226,7 @@ export const FormBuilderView: React.FC = () => {
         code: newTypeCode.trim(),
         name_ar: newTypeName.trim(),
         icon_key: newTypeIcon,
+        is_active: newTypeIsActive,
       });
       setSelectedTypeId(created.id);
       setShowNewTypeModal(false);
@@ -436,6 +452,17 @@ export const FormBuilderView: React.FC = () => {
                           {type.code}
                         </span>
                         <button
+                          onClick={(e) => handleToggleActiveType(type, e)}
+                          title={type.is_active !== false ? 'تعطيل القالب (إخفاء من الخيارات)' : 'تفعيل القالب'}
+                          className={`px-1.5 py-0.5 rounded text-[8px] font-bold transition-all ${
+                            type.is_active !== false
+                              ? (isSelected ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200')
+                              : 'bg-rose-100 text-rose-800 hover:bg-rose-200'
+                          }`}
+                        >
+                          {type.is_active !== false ? 'نشط' : 'معطل'}
+                        </button>
+                        <button
                           onClick={(e) => {
                             e.stopPropagation();
                             openEditType(type);
@@ -616,6 +643,17 @@ export const FormBuilderView: React.FC = () => {
                   onChange={(e) => setNewTypeCode(e.target.value.toUpperCase())}
                   className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono font-bold"
                 />
+              </div>
+              <div>
+                <label className="flex items-center gap-2 text-xs font-bold text-[#1A1A2E] cursor-pointer p-2.5 bg-gray-50 rounded-xl border border-gray-200">
+                  <input
+                    type="checkbox"
+                    checked={newTypeIsActive}
+                    onChange={(e) => setNewTypeIsActive(e.target.checked)}
+                    className="w-4 h-4 text-[#4A90D9]"
+                  />
+                  <span>تفعيل القالب (إظهاره في خيارات الأصول مستقبلاً)</span>
+                </label>
               </div>
             </div>
             <div className="flex items-center gap-2 pt-2 border-t border-gray-100">

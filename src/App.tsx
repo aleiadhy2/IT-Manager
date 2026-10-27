@@ -18,6 +18,7 @@ import { SyncDashboardView } from './components/SyncDashboardView';
 import { NotificationDrawer } from './components/NotificationDrawer';
 import { BackButton } from './components/BackButton';
 import { LoginView } from './components/LoginView';
+import { BottomNav } from './components/BottomNav';
 import { db } from './data/localDb';
 import { CheckCircle2, AlertTriangle } from 'lucide-react';
 
@@ -130,13 +131,13 @@ export default function App() {
         />
 
         {/* Viewport Content */}
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 relative">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 pb-28 sm:pb-32 relative">
           {/* Back Button on all sub-screens on top-right */}
           {currentTab !== 'dashboard' && (
             <BackButton onClick={() => setCurrentTab('dashboard')} />
           )}
 
-          {currentTab === 'dashboard' && <DashboardView />}
+          {currentTab === 'dashboard' && <DashboardView onSelectTab={setCurrentTab} />}
 
           {currentTab === 'tickets' && <TicketsView />}
 
@@ -174,6 +175,9 @@ export default function App() {
           </div>
         </footer>
       </div>
+
+      {/* Floating Bottom Quick Access Navigation Bar (Role-filtered) */}
+      <BottomNav currentTab={currentTab} onSelectTab={setCurrentTab} />
 
       {/* Sync Toast Notification */}
       {syncToast && (

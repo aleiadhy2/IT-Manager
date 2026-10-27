@@ -26,8 +26,13 @@ import {
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { UserRole } from '../types';
+import { TicketCalendarView } from './TicketCalendarView';
 
-export const DashboardView: React.FC = () => {
+interface DashboardViewProps {
+  onSelectTab?: (tab: string) => void;
+}
+
+export const DashboardView: React.FC<DashboardViewProps> = ({ onSelectTab }) => {
   const [, setDbRev] = useState(0);
 
   useEffect(() => {
@@ -438,6 +443,13 @@ export const DashboardView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Main Interactive Ticket Calendar Section */}
+      <TicketCalendarView
+        tickets={relevantTickets}
+        currentRole={role}
+        onSelectTab={onSelectTab}
+      />
 
       {/* Main Charts Row 1: Weekly Movement & Asset Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

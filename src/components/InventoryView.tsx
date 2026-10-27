@@ -27,6 +27,8 @@ import {
   Trash2,
   Edit2,
   DollarSign,
+  History,
+  Clock,
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { InventoryItem, TrackingMode, TransactionType, InvoiceCurrency, InvoiceStatus, InventorySupplyInvoice } from '../types';
@@ -60,6 +62,8 @@ export const InventoryView: React.FC = () => {
   const [showSupplyInvoiceModal, setShowSupplyInvoiceModal] = useState(false);
   const [revealedLicenseKey, setRevealedLicenseKey] = useState<string | null>(null);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
+  const [selectedHistoryItem, setSelectedHistoryItem] = useState<(InventoryItem & { balance?: { onHand: number; reserved: number }; category?: any }) | null>(null);
+  const [historyTypeFilter, setHistoryTypeFilter] = useState<'all' | 'receipt' | 'issue'>('all');
 
   // Transaction form state
   const [txItemId, setTxItemId] = useState('');
@@ -302,6 +306,7 @@ export const InventoryView: React.FC = () => {
       setTxItemId('');
       setTxNotes('');
       setTxQty(1);
+      setTick((t) => t + 1);
     } catch (err: any) {
       alert(err.message || 'حدث خطأ في قيد الحركة المخزنية');
     }
@@ -536,34 +541,51 @@ export const InventoryView: React.FC = () => {
                             )}
                           </div>
                         </td>
-                        <td className="p-4 text-center">
-                          <div className="flex items-center justify-center gap-1.5">
+                        <td className="p-4 text-center whitespace-nowrap">
+                          <div className="flex items-center justify-center gap-1.5 whitespace-nowrap">
+                            <button
+                              onClick={() => {
+                                setSelectedHistoryItem(item);
+                                setHistoryTypeFilter('all');
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-[#4A90D9] text-[#4A90D9] hover:text-white border border-blue-200 hover:border-[#4A90D9] text-[11px] font-bold shadow-2xs transition-all cursor-pointer whitespace-nowrap"
+                              title="عرض سجل الإضافات والتوريد والسحب التاريخي لهذا الصنف"
+                            >
+                              <History className="w-3.5 h-3.5 shrink-0" />
+                              <span>السجل التاريخي</span>
+                            </button>
                             <button
                               onClick={() => {
                                 setTxItemId(item.id);
                                 setShowTxModal(true);
                               }}
-                              className="px-2 py-1 rounded-lg glass-button-t4 text-[10px] font-bold text-[#4A90D9] cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-600 text-purple-700 hover:text-white border border-purple-200 hover:border-purple-600 text-[11px] font-bold shadow-2xs transition-all cursor-pointer whitespace-nowrap"
+                              title="قيد حركة توريد أو صرف"
                             >
-                              حركة
+                              <ArrowDownLeft className="w-3.5 h-3.5 shrink-0" />
+                              <span>حركة</span>
                             </button>
                             <button
                               onClick={() => openEditItem(item)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white hover:bg-amber-600 text-[#1A1A2E] hover:text-white border border-gray-200 text-[10px] font-bold shadow-xs transition-all cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-amber-600 text-[#1A1A2E] hover:text-white border border-gray-200 hover:border-amber-600 text-[11px] font-bold shadow-2xs transition-all cursor-pointer whitespace-nowrap"
+                              title="تعديل بيانات الصنف"
                             >
-                              <Edit2 className="w-3 h-3 text-amber-700 group-hover:text-white" />
+                              <Edit2 className="w-3 h-3 text-amber-700 group-hover:text-white shrink-0" />
                               <span>تعديل</span>
                             </button>
                             <button
                               onClick={() => {
-                                if (confirm('هل أنت متأكد من حذف هذا الصنف؟')) {
+                                try {
                                   db.deleteInventoryItem(item.id);
+                                  setTick((t) => t + 1);
+                                } catch (e: any) {
+                                  console.error(e);
                                 }
                               }}
-                              className="p-1 rounded-lg glass-button-t4 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              className="p-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-600 border border-gray-200 hover:border-rose-200 text-xs shadow-2xs transition-all cursor-pointer"
                               title="حذف"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-3.5 h-3.5 shrink-0" />
                             </button>
                           </div>
                         </td>
@@ -1349,10 +1371,41 @@ export const InventoryView: React.FC = () => {
                 >
                   <option value="">اختر الصنف المخزني...</option>
                   {items.map((i) => (
-                    <option key={i.id} value={i.id}>{i.name_ar} ({i.sku})</option>
+                    <option key={i.id} value={i.id}>
+                      {i.name_ar} ({i.sku}) - الرصيد: {i.balance?.onHand || 0} {i.unit_of_measure}
+                    </option>
                   ))}
                 </select>
               </div>
+
+              {/* Real-time Available Stock Card */}
+              {(() => {
+                const selItem = items.find((i) => i.id === txItemId);
+                if (!selItem) return null;
+                const onHand = selItem.balance?.onHand || 0;
+                const reserved = selItem.balance?.reserved || 0;
+                const available = onHand - reserved;
+                const isOverIssue = txType === 'issue' && txQty > available;
+
+                return (
+                  <div
+                    className={`p-3 rounded-2xl border text-xs flex items-center justify-between font-bold ${
+                      txType === 'issue'
+                        ? isOverIssue
+                          ? 'bg-rose-50 border-rose-300 text-rose-800'
+                          : 'bg-amber-50 border-amber-300 text-amber-900'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    }`}
+                  >
+                    <span>
+                      {txType === 'issue' ? 'الرصيد المتاح حالياً للصرف والسحب:' : 'الرصيد الفعلي الحالي بالمخزن:'}
+                    </span>
+                    <span className="font-mono text-sm">
+                      {txType === 'issue' ? available : onHand} {selItem.unit_of_measure}
+                    </span>
+                  </div>
+                );
+              })()}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -1362,10 +1415,10 @@ export const InventoryView: React.FC = () => {
                     onChange={(e) => setTxType(e.target.value as TransactionType)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-bold cursor-pointer"
                   >
-                    <option value="receipt">توريد (Receipt)</option>
-                    <option value="issue">صرف (Issue)</option>
-                    <option value="return">إرجاع (Return)</option>
-                    <option value="adjustment">جرد وتعديل (Adjustment)</option>
+                    <option value="receipt">توريد / إضافة رصيد (+) (Receipt)</option>
+                    <option value="issue">صرف / سحب من المخزون (-) (Issue)</option>
+                    <option value="return">إرجاع رصيد (+) (Return)</option>
+                    <option value="adjustment">جرد وتسوية (=) (Adjustment)</option>
                   </select>
                 </div>
                 <div>
@@ -1377,18 +1430,18 @@ export const InventoryView: React.FC = () => {
                     onChange={(e) => setTxQty(parseInt(e.target.value) || 1)}
                     onFocus={(e) => e.target.select()}
                     required
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-mono"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-mono font-bold text-[#1A1A2E]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="font-bold text-[#1A1A2E] block mb-1">ملاحظات الحركة</label>
+                <label className="font-bold text-[#1A1A2E] block mb-1">ملاحظات وبيان الحركة</label>
                 <input
                   type="text"
                   value={txNotes}
                   onChange={(e) => setTxNotes(e.target.value)}
-                  placeholder="سبب الصرف أو التوريد..."
+                  placeholder="سبب الصرف أو التوريد، اسم المستلم، أو أمر العمل..."
                   className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200"
                 />
               </div>
@@ -1397,9 +1450,13 @@ export const InventoryView: React.FC = () => {
             <div className="flex items-center gap-2 pt-3 border-t border-gray-100">
               <button
                 type="submit"
-                className="flex-1 py-3 rounded-xl bg-[#4A90D9] text-white font-bold text-xs shadow-md shadow-[#4A90D9]/20 cursor-pointer"
+                className={`flex-1 py-3 rounded-xl text-white font-bold text-xs shadow-md transition-all cursor-pointer ${
+                  txType === 'issue'
+                    ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-500/20'
+                    : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/20'
+                }`}
               >
-                تأكيد وقيد الحركة
+                {txType === 'issue' ? 'تأكيد وقيد الصرف / السحب (-)' : 'تأكيد وقيد التوريد / الإضافة (+)'}
               </button>
               <button
                 type="button"
@@ -1412,6 +1469,301 @@ export const InventoryView: React.FC = () => {
           </form>
         </div>
       )}
+
+      {/* ITEM HISTORICAL LOG MODAL (سجل الإضافة والتوريد والصرف التاريخي للصنف) */}
+      {selectedHistoryItem && (() => {
+        const itemHistoryTransactions = db.getTransactions(selectedHistoryItem.id);
+        const currentItem = items.find((i) => i.id === selectedHistoryItem.id) || selectedHistoryItem;
+        const onHand = currentItem.balance?.onHand || 0;
+        const reserved = currentItem.balance?.reserved || 0;
+        const available = onHand - reserved;
+
+        const totalReceipts = itemHistoryTransactions
+          .filter((t) => t.transaction_type === 'receipt')
+          .reduce((sum, t) => sum + (t.quantity || 0), 0);
+
+        const totalIssues = itemHistoryTransactions
+          .filter((t) => t.transaction_type === 'issue')
+          .reduce((sum, t) => sum + (t.quantity || 0), 0);
+
+        const filteredTxs = itemHistoryTransactions.filter(
+          (tx) => historyTypeFilter === 'all' || tx.transaction_type === historyTypeFilter
+        );
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-md flex items-center justify-center p-3 sm:p-5">
+            <div className="glass-card-t1 rounded-3xl max-w-4xl w-full p-5 sm:p-7 space-y-5 border border-white shadow-2xl max-h-[92vh] overflow-y-auto">
+              {/* Header */}
+              <div className="flex items-start sm:items-center justify-between border-b pb-4 gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-blue-100 text-[#4A90D9] flex items-center justify-center shadow-inner shrink-0">
+                    <History className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base sm:text-lg font-extrabold text-[#1A1A2E]">
+                        السجل التاريخي لحركات الصنف (توريد وإضافة / صرف وسحب)
+                      </h3>
+                      <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-100 text-[#4A90D9] font-mono font-bold">
+                        {currentItem.sku}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#4A4A5A] mt-0.5">
+                      اسم الصنف: <span className="font-bold text-[#1A1A2E]">{currentItem.name_ar}</span> | التصنيف: {currentItem.category?.name_ar || 'عام'} | وحدة القياس: {currentItem.unit_of_measure}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedHistoryItem(null)}
+                  className="w-9 h-9 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                  title="إغلاق"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Metrics Summary Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3.5 rounded-2xl bg-white/80 border border-gray-200/80 shadow-2xs space-y-1">
+                  <span className="text-[11px] font-bold text-[#8E8E93] block">الرصيد الفعلي الحالي</span>
+                  <span className="text-lg sm:text-xl font-extrabold font-mono text-[#1A1A2E] block tabular-nums">
+                    {onHand} <span className="text-xs font-sans text-gray-500">{currentItem.unit_of_measure}</span>
+                  </span>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-200 shadow-2xs space-y-1">
+                  <span className="text-[11px] font-bold text-emerald-800 block">إجمالي الوارد / المضاف</span>
+                  <span className="text-lg sm:text-xl font-extrabold font-mono text-emerald-700 block tabular-nums">
+                    +{totalReceipts} <span className="text-xs font-sans text-emerald-600">{currentItem.unit_of_measure}</span>
+                  </span>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-rose-50/80 border border-rose-200 shadow-2xs space-y-1">
+                  <span className="text-[11px] font-bold text-rose-800 block">إجمالي المنصرف / المسحوب</span>
+                  <span className="text-lg sm:text-xl font-extrabold font-mono text-rose-700 block tabular-nums">
+                    -{totalIssues} <span className="text-xs font-sans text-rose-600">{currentItem.unit_of_measure}</span>
+                  </span>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-blue-50/80 border border-blue-200 shadow-2xs space-y-1">
+                  <span className="text-[11px] font-bold text-[#4A90D9] block">المتاح الفعلي للصرف</span>
+                  <span className="text-lg sm:text-xl font-extrabold font-mono text-blue-700 block tabular-nums">
+                    {available} <span className="text-xs font-sans text-blue-600">{currentItem.unit_of_measure}</span>
+                  </span>
+                </div>
+              </div>
+
+              {/* Filters & Quick Actions Bar */}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
+                {/* Type Filter Buttons */}
+                <div className="flex flex-wrap items-center gap-1.5 bg-gray-100 p-1.5 rounded-2xl">
+                  <button
+                    type="button"
+                    onClick={() => setHistoryTypeFilter('all')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      historyTypeFilter === 'all'
+                        ? 'bg-white text-[#1A1A2E] shadow-2xs'
+                        : 'text-gray-600 hover:text-black'
+                    }`}
+                  >
+                    كافة الحركات ({itemHistoryTransactions.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHistoryTypeFilter('receipt')}
+                    className={`flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      historyTypeFilter === 'receipt'
+                        ? 'bg-emerald-600 text-white shadow-2xs'
+                        : 'text-emerald-800 hover:bg-emerald-50'
+                    }`}
+                  >
+                    <ArrowDownLeft className="w-3.5 h-3.5" />
+                    <span>عمليات التوريد والإضافة ({itemHistoryTransactions.filter((t) => t.transaction_type === 'receipt').length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHistoryTypeFilter('issue')}
+                    className={`flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      historyTypeFilter === 'issue'
+                        ? 'bg-rose-600 text-white shadow-2xs'
+                        : 'text-rose-800 hover:bg-rose-50'
+                    }`}
+                  >
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                    <span>عمليات الصرف والسحب ({itemHistoryTransactions.filter((t) => t.transaction_type === 'issue').length})</span>
+                  </button>
+                </div>
+
+                {/* Quick Add / Withdraw Actions */}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTxItemId(currentItem.id);
+                      setTxType('receipt');
+                      setTxQty(1);
+                      setTxNotes('توريد / إضافة كمية جديدة للرصيد');
+                      setShowTxModal(true);
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-2xs transition-all cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>قيد توريد / إضافة (+)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTxItemId(currentItem.id);
+                      setTxType('issue');
+                      setTxQty(1);
+                      setTxNotes('صرف / سحب كمية من المخزون');
+                      setShowTxModal(true);
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-2xs transition-all cursor-pointer"
+                  >
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                    <span>قيد صرف / سحب (-)</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Transactions Table */}
+              <div className="border border-gray-200/80 rounded-2xl overflow-hidden bg-white shadow-xs">
+                <div className="overflow-x-auto max-h-[420px]">
+                  <table className="w-full text-right text-xs">
+                    <thead className="bg-gray-50 border-b border-gray-200 text-[#4A4A5A] font-bold sticky top-0 z-10">
+                      <tr>
+                        <th className="p-3 w-10 text-center">#</th>
+                        <th className="p-3">التاريخ والوقت</th>
+                        <th className="p-3">نوع الحركة</th>
+                        <th className="p-3">الكمية</th>
+                        <th className="p-3">المرجع والمستند المرتبط</th>
+                        <th className="p-3">البيان والملاحظات</th>
+                        <th className="p-3">الموظف المسؤول</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100 font-medium">
+                      {filteredTxs.map((tx, idx) => {
+                        const isReceipt = tx.transaction_type === 'receipt' || tx.transaction_type === 'return';
+                        const isIssue = tx.transaction_type === 'issue';
+
+                        return (
+                          <tr key={tx.id} className="hover:bg-blue-50/20 transition-colors">
+                            <td className="p-3 text-center font-mono font-bold text-gray-400">{idx + 1}</td>
+                            <td className="p-3 font-mono text-[11px] text-[#4A4A5A] whitespace-nowrap">
+                              {new Date(tx.created_at).toLocaleString('ar-SA')}
+                            </td>
+                            <td className="p-3 whitespace-nowrap">
+                              {tx.transaction_type === 'receipt' && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                  <ArrowDownLeft className="w-3 h-3 text-emerald-600" />
+                                  <span>توريد / إضافة</span>
+                                </span>
+                              )}
+                              {tx.transaction_type === 'issue' && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-200">
+                                  <ArrowUpRight className="w-3 h-3 text-rose-600" />
+                                  <span>صرف / سحب</span>
+                                </span>
+                              )}
+                              {tx.transaction_type === 'reservation' && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-200">
+                                  <Clock className="w-3 h-3 text-amber-600" />
+                                  <span>حجز لتذكرة</span>
+                                </span>
+                              )}
+                              {tx.transaction_type === 'return' && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-purple-100 text-purple-800 border border-purple-200">
+                                  <RotateCcw className="w-3 h-3 text-purple-600" />
+                                  <span>إرجاع رصيد</span>
+                                </span>
+                              )}
+                              {tx.transaction_type === 'adjustment' && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-blue-100 text-blue-800 border border-blue-200">
+                                  <span>تسوية وجرد</span>
+                                </span>
+                              )}
+                            </td>
+                            <td className="p-3 font-mono font-bold text-sm whitespace-nowrap">
+                              <span
+                                className={`inline-block px-2.5 py-0.5 rounded-lg ${
+                                  isReceipt
+                                    ? 'bg-emerald-50 text-emerald-700 font-extrabold'
+                                    : isIssue
+                                    ? 'bg-rose-50 text-rose-700 font-extrabold'
+                                    : 'bg-gray-100 text-[#1A1A2E]'
+                                }`}
+                              >
+                                {isReceipt ? '+' : isIssue ? '-' : ''}
+                                {tx.quantity} {currentItem.unit_of_measure}
+                              </span>
+                            </td>
+                            <td className="p-3">
+                              {tx.reference_type === 'supply_invoice' && (
+                                <div className="space-y-0.5">
+                                  <span className="font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px] block w-max">
+                                    فاتورة: {tx.invoice?.invoice_number || tx.reference_id || 'فاتورة توريد'}
+                                  </span>
+                                  {tx.invoice?.supplier && (
+                                    <span className="text-[10px] text-gray-500 block">
+                                      المورد: {tx.invoice.supplier}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                              {tx.reference_type === 'ticket' && (
+                                <div className="space-y-0.5">
+                                  <span className="font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded text-[11px] block w-max">
+                                    تذكرة: {tx.ticket?.ticket_number || tx.reference_id || 'صيانة'}
+                                  </span>
+                                  {tx.ticket?.subject && (
+                                    <span className="text-[10px] text-gray-500 block line-clamp-1">
+                                      {tx.ticket.subject}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                              {!tx.reference_type && (
+                                <span className="text-gray-400 text-xs">— (حركة مباشرة)</span>
+                              )}
+                            </td>
+                            <td className="p-3 text-[#4A4A5A] max-w-xs">{tx.notes || 'حركة قياسية بالمخزون'}</td>
+                            <td className="p-3 text-xs font-semibold text-[#1A1A2E] whitespace-nowrap">
+                              {tx.user?.full_name || 'مدير النظام'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {filteredTxs.length === 0 && (
+                  <div className="p-10 text-center space-y-2">
+                    <History className="w-8 h-8 text-gray-300 mx-auto" />
+                    <p className="text-xs text-gray-500 font-semibold">
+                      لا توجد حركات مسجلة لهذا الصنف ضمن الفلتر المختار.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Modal Footer */}
+              <div className="flex items-center justify-end pt-3 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => setSelectedHistoryItem(null)}
+                  className="px-6 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#1A1A2E] font-bold text-xs transition-colors cursor-pointer"
+                >
+                  إغلاق
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

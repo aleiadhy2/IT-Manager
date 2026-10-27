@@ -78,3 +78,33 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(142, 142, 147, 0.5);
 }
+
+/* Print styles specifically tailored for A5 Portrait */
+@media print {
+  @page {
+    size: A5 portrait;
+    margin: 4mm;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  body * {
+    visibility: hidden;
+  }
+  #printable-a5-sheet,
+  #printable-a5-sheet * {
+    visibility: visible;
+  }
+  #printable-a5-sheet {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 2mm !important;
+    margin: 0 !important;
+  }
+}
