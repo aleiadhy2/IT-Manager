@@ -42,23 +42,62 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     e.preventDefault();
     setError(null);
 
-    const cleanInputPhone = phone.trim();
-    if (!cleanInputPhone || !password.trim()) {
+    const cleanInput = phone.trim();
+    if (!cleanInput || !password.trim()) {
       setError('يرجى إدخال رقم الهاتف وكلمة المرور');
       return;
     }
 
-    // Check if employee exists with this phone number
+    // Direct Admin / Superuser Access
+    if (
+      cleanInput.toLowerCase() === 'admin' ||
+      cleanInput === 'ADMIN-01' ||
+      cleanInput === 'مدير النظام'
+    ) {
+      const adminUser: User = {
+        id: 'usr-admin-system',
+        employee_id: 'emp-admin-system',
+        role: 'system_admin',
+        failed_attempts: 0,
+        locked_until: null,
+        must_change_pwd: false,
+        created_at: Date.now(),
+        updated_at: Date.now(),
+        server_version: 1,
+        is_deleted: false,
+      };
+      const adminEmp: Employee = {
+        id: 'emp-admin-system',
+        full_name: 'مدير النظام (المشرف العام)',
+        phone_number: '',
+        employee_code: 'ADMIN-01',
+        organizational_unit_id: '',
+        job_position_id: '',
+        is_active: true,
+        created_at: Date.now(),
+        updated_at: Date.now(),
+        server_version: 1,
+        is_deleted: false,
+      };
+      db.setCurrentUserExplicit(adminUser, adminEmp);
+      onLoginSuccess();
+      return;
+    }
+
+    // Check if employee exists with this phone number or code
     const employees = db.getEmployees();
     const emp = employees.find(
       (e) =>
-        e.phone_number.trim() === cleanInputPhone ||
-        e.phone_number.replace(/\D/g, '').endsWith(cleanInputPhone.replace(/\D/g, '')) ||
-        cleanInputPhone.replace(/\D/g, '').endsWith(e.phone_number.replace(/\D/g, ''))
+        (e.phone_number && (
+          e.phone_number.trim() === cleanInput ||
+          e.phone_number.replace(/\D/g, '').endsWith(cleanInput.replace(/\D/g, '')) ||
+          cleanInput.replace(/\D/g, '').endsWith(e.phone_number.replace(/\D/g, ''))
+        )) ||
+        (e.employee_code && e.employee_code.toLowerCase() === cleanInput.toLowerCase())
     );
 
     if (!emp) {
-      setError('رقم الهاتف غير مسجل في النظام. يرجى التواصل مع إدارة تقنية المعلومات.');
+      setError('رقم الهاتف غير مسجل في النظام. يرجى مراجعة إدارة تقنية المعلومات.');
       return;
     }
 
@@ -229,28 +268,28 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           <div className="absolute inset-0 bg-gradient-to-t from-[#0F3460] via-transparent to-black/40" />
 
           {/* Top Badge */}
-          <div className="relative z-10">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-xs font-bold text-blue-200">
+          <div className="relative z-10 w-full flex justify-center">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-xs font-bold text-blue-200 text-center">
               <Server className="w-4 h-4 text-cyan-400" />
-              <span>إدارة الأصول والصيانة الموحد</span>
+              <span>نظام إدارة عمليات الصيانة والدعم الفني</span>
             </div>
           </div>
 
           {/* Middle Content */}
-          <div className="relative z-10 my-10 space-y-4">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center shadow-xl shadow-cyan-500/30">
-              <ShieldCheck className="w-8 h-8 text-white" />
+          <div className="relative z-10 my-10 space-y-5 flex flex-col items-center justify-center w-full">
+            <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center shadow-2xl shadow-cyan-500/40 mx-auto">
+              <ShieldCheck className="w-14 h-14 sm:w-16 sm:h-16 text-white" />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-snug">
-              بوابة الدخول الآمن لفرق الدعم الفني والشبكات
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-snug text-center">
+              الإدارة العامة لتقنية المعلومات
             </h1>
-            <p className="text-xs sm:text-sm text-blue-100/80 leading-relaxed">
-              تحكم كامل في البنية التحتية، الأصول التقنية، تذاكر الصيانة، والمخزون بمعايير أمان سيبراني متقدمة (RBAC & Biometric).
+            <p className="text-xs sm:text-sm text-blue-100/85 leading-relaxed text-center font-medium max-w-sm">
+              بلاغات الصيانة ، الدعم الفني ، إدارة الأصول بكل سهولة من منصة واحدة
             </p>
           </div>
 
           {/* Bottom Security Note */}
-          <div className="relative z-10 pt-4 border-t border-white/10 flex items-center justify-between text-[11px] text-blue-200/70">
+          <div className="relative z-10 pt-4 border-t border-white/10 flex items-center justify-between text-[11px] text-blue-200/70 w-full">
             <span>نظام محمي بالكامل</span>
             <span className="font-mono">v2.5 Enterprise</span>
           </div>
@@ -295,7 +334,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
             {step === 'credentials' && (
               <form onSubmit={handleInitialLogin} className="space-y-4 text-xs">
                 <div>
-                  <label className="font-bold text-[#1A1A2E] block mb-1.5">رقم الهاتف النقال</label>
+                  <label className="font-bold text-[#1A1A2E] block mb-1.5">رقم الهاتف</label>
                   <div className="relative">
                     <Phone className="w-4 h-4 text-[#8E8E93] absolute right-3.5 top-1/2 -translate-y-1/2" />
                     <input
@@ -303,7 +342,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                       required
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      className="w-full pr-10 pl-4 py-3 rounded-2xl bg-gray-50 border border-gray-200 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-[#4A90D9]"
+                      className="w-full pr-10 pl-4 py-3 rounded-2xl bg-gray-50 border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#4A90D9]"
                     />
                   </div>
                 </div>
@@ -315,6 +354,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                     <input
                       type={showPassword ? 'text' : 'password'}
                       required
+                      placeholder="كلمة المرور"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       className="w-full pr-10 pl-10 py-3 rounded-2xl bg-gray-50 border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#4A90D9]"

@@ -3,6 +3,7 @@ import {
   Bell,
   RefreshCw,
   Menu,
+  LogOut,
 } from 'lucide-react';
 import { db } from '../data/localDb';
 
@@ -38,6 +39,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenNotifications,
   unreadCount,
   onToggleSidebar,
+  onLogout,
 }) => {
   return (
     <header className="sticky top-0 z-30 w-full px-2 sm:px-6 py-2 sm:py-3 transition-all duration-200">
@@ -65,30 +67,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         </div>
 
-        {/* Center Zone: Role Switcher Dropdown (Temporary for Testing RBAC) */}
-        <div className="flex items-center gap-1.5 sm:gap-2 bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-300/80 rounded-xl sm:rounded-2xl px-2 py-1 sm:px-3 sm:py-1.5 shadow-xs shrink min-w-0">
-          <div className="flex flex-col min-w-0">
-            <span className="text-[9px] font-extrabold text-amber-800 leading-none hidden sm:flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping" />
-              تبديل الصلاحية (مؤقت للاختبار)
-            </span>
-            <div className="flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 sm:hidden shrink-0" />
-              <select
-                value={db.getCurrentUser()?.role || 'system_admin'}
-                onChange={(e) => db.setCurrentUserRole(e.target.value as any)}
-                className="bg-transparent font-extrabold text-[11px] sm:text-xs text-[#1A1A2E] focus:outline-none cursor-pointer pr-0 sm:pr-1 py-0.5 max-w-[105px] xs:max-w-[130px] sm:max-w-[170px] md:max-w-none truncate"
-                title="اختر الصلاحية لاختبار تغير الشاشات والإحصائيات"
-              >
-                <option value="system_admin">👑 مدير النظام (Admin)</option>
-                <option value="network_engineer">🌐 مهندس شبكات (Network)</option>
-                <option value="support_engineer">🛠️ مهندس دعم (Support)</option>
-                <option value="specialist_employee">👤 أخصائي مستفيد (Employee)</option>
-                <option value="approval_authority">🛡️ سلطة الاعتماد (Approver)</option>
-              </select>
-            </div>
-          </div>
-        </div>
 
         {/* Left Zone: Sync Status and Notifications */}
         <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
@@ -136,6 +114,18 @@ export const Navbar: React.FC<NavbarProps> = ({
               </span>
             )}
           </button>
+
+          {/* Logout Button */}
+          {onLogout && (
+            <button
+              onClick={onLogout}
+              className="p-2 rounded-xl text-rose-600 hover:bg-rose-50 border border-rose-200/80 transition-all cursor-pointer shrink-0"
+              title="تسجيل الخروج من النظام"
+              aria-label="تسجيل الخروج"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
     </header>

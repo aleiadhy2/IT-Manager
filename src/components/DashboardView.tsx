@@ -200,47 +200,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onSelectTab }) => 
             {role === 'approval_authority' && 'سلطة الاعتماد والرقابة على طلبات الصيانة'}
             {role === 'system_admin' && 'لوحة الإحصائيات والمؤشرات الذكية'}
           </h1>
-
-          <p className="text-xs sm:text-sm text-[#4A4A5A] mt-1 max-w-2xl leading-relaxed">
-            {role === 'network_engineer' &&
-              'تُعرض هنا حصرياً البلاغات الشاغرة غير الموزعة على فني آخر لتتمكن من استلامها، بالإضافة للبلاغات المسندة إليك.'}
-            {role === 'support_engineer' &&
-              'تُعرض هنا حصرياً البلاغات الشاغرة بانتظار التوزيع أو الاستلام، والبلاغات المسندة إليك لمباشرتها.'}
-            {role === 'specialist_employee' &&
-              'تُعرض هنا طلبات الصيانة المقدمة من قبلك شخصياً، وحالة العهدة التقنية المسجلة باسمك.'}
-            {role === 'approval_authority' &&
-              'متابعة مركزية لطلبات صرف قطع الغيار المعلقة، واعتمادات إنجاز الأعمال وإغلاق التذاكر.'}
-            {role === 'system_admin' &&
-              'متابعة حية ومؤشرات بيانية دقيقة لكفاءة الدعم الفني، كفاءة الأصول، وحركة قطع الغيار والتراخيص عبر كافة الإدارات.'}
-          </p>
-        </div>
-
-        {/* Timeframe selector (Pure analytical filter) */}
-        <div className="flex items-center gap-1 p-1 rounded-2xl bg-white/70 border border-white/80 shadow-sm shrink-0">
-          <button
-            onClick={() => setTimeframe('week')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-              timeframe === 'week' ? 'bg-[#4A90D9] text-white shadow-sm' : 'text-[#4A4A5A] hover:bg-white/80'
-            }`}
-          >
-            أسبوعي
-          </button>
-          <button
-            onClick={() => setTimeframe('month')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-              timeframe === 'month' ? 'bg-[#4A90D9] text-white shadow-sm' : 'text-[#4A4A5A] hover:bg-white/80'
-            }`}
-          >
-            شهري
-          </button>
-          <button
-            onClick={() => setTimeframe('quarter')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-              timeframe === 'quarter' ? 'bg-[#4A90D9] text-white shadow-sm' : 'text-[#4A4A5A] hover:bg-white/80'
-            }`}
-          >
-            ربعي
-          </button>
         </div>
       </div>
 
@@ -251,6 +210,50 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onSelectTab }) => 
           <span>{claimSuccess}</span>
         </div>
       )}
+
+      {/* Main Interactive Ticket Calendar Section */}
+      <TicketCalendarView
+        tickets={relevantTickets}
+        currentRole={role}
+        onSelectTab={onSelectTab}
+      />
+
+      {/* Timeframe selector (Pure analytical filter) placed below the calendar */}
+      <div className="flex items-center justify-between gap-3 flex-wrap bg-white/60 p-2.5 px-4 rounded-2xl border border-white/80 shadow-2xs">
+        <div className="flex items-center gap-2 text-xs text-[#4A4A5A]">
+          <span className="font-bold text-[#1A1A2E]">نطاق التحليل الزمني:</span>
+          <span className="text-[#8E8E93] text-[11px]">(لتحديث المؤشرات والرسوم البيانية)</span>
+        </div>
+        <div className="flex items-center gap-1 p-1 rounded-2xl bg-white/90 border border-white/90 shadow-2xs shrink-0">
+          <button
+            type="button"
+            onClick={() => setTimeframe('week')}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              timeframe === 'week' ? 'bg-[#4A90D9] text-white shadow-xs' : 'text-[#4A4A5A] hover:bg-gray-100'
+            }`}
+          >
+            أسبوعي
+          </button>
+          <button
+            type="button"
+            onClick={() => setTimeframe('month')}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              timeframe === 'month' ? 'bg-[#4A90D9] text-white shadow-xs' : 'text-[#4A4A5A] hover:bg-gray-100'
+            }`}
+          >
+            شهري
+          </button>
+          <button
+            type="button"
+            onClick={() => setTimeframe('quarter')}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              timeframe === 'quarter' ? 'bg-[#4A90D9] text-white shadow-xs' : 'text-[#4A4A5A] hover:bg-gray-100'
+            }`}
+          >
+            ربعي
+          </button>
+        </div>
+      </div>
 
       {/* Dynamic Role-Based Top KPI Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -443,13 +446,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onSelectTab }) => 
           </div>
         </div>
       </div>
-
-      {/* Main Interactive Ticket Calendar Section */}
-      <TicketCalendarView
-        tickets={relevantTickets}
-        currentRole={role}
-        onSelectTab={onSelectTab}
-      />
 
       {/* Main Charts Row 1: Weekly Movement & Asset Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

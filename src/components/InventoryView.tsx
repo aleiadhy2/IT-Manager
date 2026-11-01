@@ -88,6 +88,7 @@ export const InventoryView: React.FC = () => {
   const [invSupplier, setInvSupplier] = useState('');
   const [invPaid, setInvPaid] = useState<number>(0);
   const [invTotal, setInvTotal] = useState<number>(0);
+  const [invApprovedQuotePrice, setInvApprovedQuotePrice] = useState<number>(0);
   const [invCurrency, setInvCurrency] = useState<InvoiceCurrency>('يمني');
   const [invEmployeeId, setInvEmployeeId] = useState<string>(employees[0]?.id || '');
   const [invOfficialRequestId, setInvOfficialRequestId] = useState<string>('');
@@ -97,6 +98,12 @@ export const InventoryView: React.FC = () => {
     { inventory_item_id: masterCatalogs[0]?.id || items[0]?.id || '', unit_price: 0, quantity: 1, notes: '' },
   ]);
 
+  // Auto calculate total invoice amount from item lines
+  useEffect(() => {
+    const calc = invLines.reduce((sum, l) => sum + (Number(l.unit_price) || 0) * (Number(l.quantity) || 0), 0);
+    setInvTotal(calc);
+  }, [invLines]);
+
   const resetInvoiceForm = () => {
     setEditingInvoice(null);
     setInvNumber(`INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`);
@@ -104,6 +111,7 @@ export const InventoryView: React.FC = () => {
     setInvSupplier('');
     setInvPaid(0);
     setInvTotal(0);
+    setInvApprovedQuotePrice(0);
     setInvCurrency('يمني');
     setInvEmployeeId(employees[0]?.id || '');
     setInvOfficialRequestId('');
@@ -125,6 +133,7 @@ export const InventoryView: React.FC = () => {
     setInvSupplier(inv.supplier);
     setInvPaid(inv.paid_amount);
     setInvTotal(inv.total_amount);
+    setInvApprovedQuotePrice(inv.approved_quote_price || 0);
     setInvCurrency(inv.currency);
     setInvEmployeeId(inv.responsible_employee_id);
     setInvOfficialRequestId(inv.official_request_id || '');
@@ -335,7 +344,8 @@ export const InventoryView: React.FC = () => {
           invoice_date: new Date(invDate).getTime(),
           supplier: invSupplier.trim() || 'مورد عام',
           paid_amount: invPaid,
-          total_amount: invTotal || invLines.reduce((sum, l) => sum + l.unit_price * l.quantity, 0),
+          total_amount: invTotal || invLines.reduce((sum, l) => sum + (Number(l.unit_price) || 0) * (Number(l.quantity) || 0), 0),
+          approved_quote_price: invApprovedQuotePrice,
           currency: invCurrency,
           responsible_employee_id: invEmployeeId,
           status: invStatus,
@@ -675,6 +685,11 @@ export const InventoryView: React.FC = () => {
                           <span className="text-[10px] text-emerald-700 block">
                             مدفوع: {inv.paid_amount.toLocaleString()} {inv.currency}
                           </span>
+                          {inv.approved_quote_price ? (
+                            <span className="text-[10px] text-blue-700 block">
+                              معتمد: {inv.approved_quote_price.toLocaleString()} {inv.currency}
+                            </span>
+                          ) : null}
                         </td>
                         <td className="p-4">
                           <span className="font-mono font-bold bg-white px-2.5 py-1 rounded-xl border border-gray-200 text-[#1A1A2E]">
@@ -964,13 +979,13 @@ export const InventoryView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
                   <label className="font-bold text-[#1A1A2E] block mb-1">الموظف المسؤول *</label>
                   <select
                     value={invEmployeeId}
                     onChange={(e) => setInvEmployeeId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-semibold cursor-pointer"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-semibold cursor-pointer text-xs"
                   >
                     {employees.map((emp) => (
                       <option key={emp.id} value={emp.id}>{emp.full_name}</option>
@@ -985,19 +1000,31 @@ export const InventoryView: React.FC = () => {
                     value={invPaid}
                     onChange={(e) => setInvPaid(parseFloat(e.target.value) || 0)}
                     onFocus={(e) => e.target.select()}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-mono font-bold text-emerald-800"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-mono font-bold text-emerald-800 text-xs"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-[#1A1A2E] block mb-1">إجمالي الفاتورة</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-[#1A1A2E]">إجمالي الفاتورة</label>
+                    <span className="text-[10px] text-emerald-600 font-bold bg-emerald-50 px-1.5 py-0.5 rounded">تلقائي</span>
+                  </div>
+                  <input
+                    type="number"
+                    readOnly
+                    value={invTotal}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-gray-100/80 border border-gray-200 font-mono font-extrabold text-[#1A1A2E] text-xs cursor-default"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-[#1A1A2E] block mb-1">السعر المعتمد حسب عرض السعر</label>
                   <input
                     type="number"
                     min={0}
-                    value={invTotal}
-                    onChange={(e) => setInvTotal(parseFloat(e.target.value) || 0)}
+                    value={invApprovedQuotePrice}
+                    onChange={(e) => setInvApprovedQuotePrice(parseFloat(e.target.value) || 0)}
                     onFocus={(e) => e.target.select()}
-                    placeholder="يُحسب تلقائياً أو مخصص..."
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-mono font-bold text-[#1A1A2E]"
+                    placeholder="0"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 font-mono font-bold text-blue-700 text-xs"
                   />
                 </div>
               </div>

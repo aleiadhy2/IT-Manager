@@ -9,6 +9,7 @@ import {
   Edit2,
   Trash2,
   ShieldCheck,
+  BookUser,
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { Employee, UserRole } from '../types';
@@ -31,6 +32,46 @@ export const OrgEmployeesView: React.FC = () => {
   const [canCreateAssets, setCanCreateAssets] = useState(false);
   const [canEditExistingAssets, setCanEditExistingAssets] = useState(false);
   const [generateNewPin, setGenerateNewPin] = useState(false);
+  const [showPermissionPrompt, setShowPermissionPrompt] = useState(false);
+
+  const requestAndPickContact = async () => {
+    setShowPermissionPrompt(false);
+    localStorage.setItem('contacts_permission_granted', 'true');
+
+    if ('contacts' in navigator && 'ContactsManager' in window) {
+      try {
+        const props = ['name', 'tel'];
+        const opts = { multiple: false };
+        const contacts = await (navigator as any).contacts.select(props, opts);
+        if (contacts && contacts.length > 0) {
+          const selected = contacts[0];
+          if (selected.tel && selected.tel.length > 0) {
+            const rawPhone = selected.tel[0];
+            const cleanPhone = rawPhone.replace(/[^\d+]/g, '');
+            setEmpPhone(cleanPhone);
+          }
+          if (!empName && selected.name && selected.name.length > 0) {
+            setEmpName(selected.name[0]);
+          }
+        }
+      } catch (err: any) {
+        if (err.name !== 'AbortError') {
+          alert('تعذر فتح جهات الاتصال: ' + (err.message || 'خطأ غير معروف'));
+        }
+      }
+    } else {
+      alert('خاصية الوصول إلى جهات الاتصال مدعومة على متصفحات الهواتف الذكية (Android/iOS). يرجى إدخال الرقم يدوياً.');
+    }
+  };
+
+  const handlePickContactClick = () => {
+    const granted = localStorage.getItem('contacts_permission_granted');
+    if (granted === 'true') {
+      requestAndPickContact();
+    } else {
+      setShowPermissionPrompt(true);
+    }
+  };
 
   const employees = db.getEmployees();
   const orgUnits = db.getOrgUnits();
@@ -418,7 +459,18 @@ export const OrgEmployeesView: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-[#1A1A2E] block mb-1">رقم الجوال *</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-[#1A1A2E]">رقم الجوال *</label>
+                    <button
+                      type="button"
+                      onClick={handlePickContactClick}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#4A90D9] hover:text-[#3b7dc1] hover:underline"
+                      title="جلب رقم الهاتف من جهات الاتصال بالجوال"
+                    >
+                      <BookUser className="w-3.5 h-3.5" />
+                      <span>جلب من جهات الاتصال</span>
+                    </button>
+                  </div>
                   <input
                     type="text"
                     required
@@ -586,6 +638,39 @@ export const OrgEmployeesView: React.FC = () => {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Permission prompt for mobile contacts */}
+      {showPermissionPrompt && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="glass-card-t1 rounded-3xl max-w-sm w-full p-6 space-y-4 border border-white shadow-2xl text-center">
+            <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#4A90D9] mx-auto flex items-center justify-center">
+              <BookUser className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-[#1A1A2E]">طلب إذن الوصول لجهات الاتصال</h3>
+              <p className="text-xs text-[#4A4A5A] mt-2 leading-relaxed">
+                هل تسمح للتطبيق بالوصول إلى جهات الاتصال في هاتفك لجلب وتعبئة رقم الهاتف واسم الموظف بسهولة؟
+              </p>
+            </div>
+            <div className="flex gap-2 pt-2">
+              <button
+                type="button"
+                onClick={requestAndPickContact}
+                className="flex-1 py-2.5 rounded-xl bg-[#4A90D9] text-white text-xs font-bold hover:bg-[#3b7dc1] transition-all"
+              >
+                السماح بالوصول
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPermissionPrompt(false)}
+                className="px-4 py-2.5 rounded-xl glass-button-t4 text-xs font-semibold"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -258,22 +258,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </span>
                   </div>
                 </div>
-
-                {/* Quick Role Tester in Sidebar */}
-                <div className="pt-1.5 border-t border-gray-100 flex items-center justify-between gap-1.5">
-                  <span className="text-[10px] text-gray-500 font-bold shrink-0">اختبار الصلاحية:</span>
-                  <select
-                    value={currentUser?.role || 'system_admin'}
-                    onChange={(e) => db.setCurrentUserRole(e.target.value as any)}
-                    className="bg-amber-50/80 border border-amber-200 text-amber-900 rounded-lg text-[11px] font-bold px-2 py-1 w-full focus:outline-none cursor-pointer"
-                  >
-                    <option value="system_admin">👑 مدير النظام (Admin)</option>
-                    <option value="network_engineer">🌐 مهندس شبكات (Network)</option>
-                    <option value="support_engineer">🛠️ مهندس دعم فني (Support)</option>
-                    <option value="specialist_employee">👤 أخصائي مستفيد (Employee)</option>
-                    <option value="approval_authority">🛡️ سلطة الاعتماد (Approver)</option>
-                  </select>
-                </div>
               </div>
 
               {/* Logout Button */}

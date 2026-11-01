@@ -94,16 +94,60 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
   const [newCategory, setNewCategory] = useState('أجهزة وطرفيات');
   const [newAssetId, setNewAssetId] = useState('');
   const [engineerScope, setEngineerScope] = useState<'all_scope' | 'my_assigned' | 'unassigned'>('all_scope');
+  const [ticketOwnerId, setTicketOwnerId] = useState<string>('');
+  const [ownerSearchQuery, setOwnerSearchQuery] = useState('');
+  const [isOwnerDropdownOpen, setIsOwnerDropdownOpen] = useState(false);
+  const [assignSearchOpen, setAssignSearchOpen] = useState(false);
+  const [assignSearchQuery, setAssignSearchQuery] = useState('');
+  const [editTechSearch, setEditTechSearch] = useState('');
 
   const currentUser = db.getCurrentUser();
   const tickets = db.getTickets();
   const assets = db.getAssets();
   const employees = db.getEmployees();
+  const orgUnits = db.getOrgUnits();
   const inventoryItems = db.getInventoryItems();
 
   const userRole = currentUser?.role || 'system_admin';
   const myEmpId = currentUser?.employee_id || '';
   const myUserId = currentUser?.id || '';
+  const currentUserEmployee = employees.find((e) => e.id === myEmpId || e.user?.id === myUserId);
+
+  const isEngineerOrTechnician = (emp: any): boolean => {
+    const role = emp.user?.role;
+    if (role === 'network_engineer' || role === 'support_engineer') return true;
+    const pos = emp.position?.name?.toLowerCase() || '';
+    if (pos.includes('مهندس') || pos.includes('فني') || pos.includes('صيانة') || pos.includes('دعم')) return true;
+    return false;
+  };
+
+  const qualifiedEngineers = employees.filter(isEngineerOrTechnician);
+
+  useEffect(() => {
+    if (showCreateModal) {
+      if (userRole === 'specialist_employee') {
+        setTicketOwnerId(myEmpId || employees[0]?.id || '');
+      } else if (!ticketOwnerId) {
+        setTicketOwnerId(myEmpId || employees[0]?.id || '');
+      }
+    }
+  }, [showCreateModal, userRole, myEmpId]);
+
+  const selectedOwner = employees.find((e) => e.id === ticketOwnerId) || currentUserEmployee;
+  const ownerUnitId = selectedOwner?.organizational_unit_id;
+  const ownerUnit = orgUnits.find((u) => u.id === ownerUnitId);
+
+  // Devices linked to the administration or judicial circle of the owner only
+  const availableAssetsForOwner = assets.filter((asset) => {
+    if (!ownerUnitId) {
+      return asset.assigned_employee_id === selectedOwner?.id;
+    }
+    if (asset.organizational_unit_id === ownerUnitId) return true;
+    if (asset.assigned_employee_id === selectedOwner?.id) return true;
+    const assignedColleague = employees.find((e) => e.id === asset.assigned_employee_id);
+    if (assignedColleague && assignedColleague.organizational_unit_id === ownerUnitId) return true;
+    return false;
+  });
 
   // Strict role permissions for editing the ticket itself:
   // 1. Engineers & technicians are NEVER allowed to edit the ticket itself
@@ -198,18 +242,30 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
     if (!newSubject.trim()) return;
 
     try {
+      const chosenAsset = assets.find((a) => a.id === newAssetId);
+      const colleague = employees.find((e) => e.id === chosenAsset?.assigned_employee_id);
+      
+      // If a colleague's device was selected, colleague is requester, otherwise selected ticketOwnerId
+      const effectiveRequesterId = (colleague && colleague.id !== myEmpId)
+        ? colleague.id
+        : (ticketOwnerId || myEmpId || employees[0]?.id || 'emp-001');
+
+      const actualReporterName = currentUserEmployee?.full_name || currentUser?.employee?.full_name || 'مقدم البلاغ';
+
       db.saveTicket({
         subject: newSubject.trim(),
         description: newDescription.trim(),
         priority: newPriority,
         issue_category: newCategory,
         asset_id: newAssetId || null,
-        requester_employee_id: currentUser?.employee_id || employees[0]?.id || 'emp-001',
+        requester_employee_id: effectiveRequesterId,
+        actual_reporter_name: actualReporterName,
       });
       setShowCreateModal(false);
       setNewSubject('');
       setNewDescription('');
       setNewAssetId('');
+      setOwnerSearchQuery('');
     } catch (err: any) {
       alert(err.message || 'خطأ أثناء إنشاء التذكرة');
     }
@@ -617,10 +673,15 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
 
                 {/* Requester & Asset Meta */}
                 <div className="pt-2 border-t border-white/40 space-y-1.5 text-[11px] text-[#4A4A5A]">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <User className="w-3.5 h-3.5 text-[#8E8E93] shrink-0" />
-                    <span className="font-medium">مقدم الطلب:</span>
+                    <span className="font-medium">صاحب البلاغ:</span>
                     <span className="font-semibold text-[#1A1A2E] truncate">{ticket.requester?.full_name}</span>
+                    {ticket.actual_reporter_name && ticket.actual_reporter_name !== ticket.requester?.full_name && (
+                      <span className="text-[10px] text-blue-600 font-medium">
+                        (مقدمه: {ticket.actual_reporter_name})
+                      </span>
+                    )}
                   </div>
                   {ticket.asset && (
                     <div className="flex items-center gap-1.5">
@@ -666,7 +727,9 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                       : ticket.status === 'completion_submitted'
                       ? 'مراجعة الإنجاز'
                       : ticket.status === 'completed'
-                      ? `مكتمل (${ticket.completion_rating}/10)`
+                      ? userRole === 'system_admin' && ticket.completion_rating != null
+                        ? `مكتمل (${ticket.completion_rating}/10)`
+                        : 'مكتمل'
                       : ticket.status === 'returned_for_revision'
                       ? 'معاد للمراجعة'
                       : ticket.status}
@@ -756,7 +819,9 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                       : selectedTicket.status === 'completion_submitted'
                       ? 'مراجعة الإنجاز'
                       : selectedTicket.status === 'completed'
-                      ? `مكتمل (${selectedTicket.completion_rating}/10)`
+                      ? userRole === 'system_admin' && selectedTicket.completion_rating != null
+                        ? `مكتمل (${selectedTicket.completion_rating}/10)`
+                        : 'مكتمل'
                       : selectedTicket.status === 'returned_for_revision'
                       ? 'معادة للمراجعة'
                       : selectedTicket.status}
@@ -891,33 +956,104 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                         </button>
                       )}
 
-                    {/* Quick Inline Reassign Dropdown for Admins / Managers */}
+                    {/* Quick Searchable Engineer Assignment for Admins / Managers */}
                     {(userRole === 'system_admin' || userRole === 'approval_authority') && (
-                      <div className="flex items-center gap-1.5 w-full sm:w-auto">
-                        <select
-                          value={selectedTicket.assigned_technician_id || ''}
-                          onChange={(e) => handleAssignEngineer(e.target.value || null)}
-                          className="w-full sm:w-auto px-3 py-1.5 rounded-xl bg-white border border-gray-300 text-xs font-bold text-[#1A1A2E] shadow-2xs focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
+                      <div className="relative flex items-center gap-1.5 w-full sm:w-auto">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAssignSearchOpen(!assignSearchOpen);
+                            setAssignSearchQuery('');
+                          }}
+                          className="w-full sm:w-auto px-3 py-1.5 rounded-xl bg-white border border-gray-300 hover:border-[#4A90D9] text-xs font-bold text-[#1A1A2E] shadow-2xs flex items-center justify-between sm:justify-start gap-1.5 transition-all"
                         >
-                          <option value="">-- تعيين مهندس مباشرة --</option>
-                          {employees.map((emp) => (
-                            <option key={emp.id} value={emp.id}>
-                              {emp.full_name} {emp.position ? `(${emp.position.name})` : ''}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
+                          <UserCheck className="w-3.5 h-3.5 text-[#4A90D9]" />
+                          <span>
+                            {selectedTicket.assigned_technician_id
+                              ? `تعيين: ${employees.find((e) => e.id === selectedTicket.assigned_technician_id)?.full_name || 'مهندس معين'}`
+                              : 'تعيين مهندس أو فني...'}
+                          </span>
+                        </button>
 
-                    {/* Unassign button if already assigned and user is admin */}
-                    {userRole === 'system_admin' && selectedTicket.assigned_technician_id && (
-                      <button
-                        onClick={() => handleAssignEngineer(null)}
-                        className="px-2.5 py-1.5 rounded-xl bg-white/90 hover:bg-rose-50 text-rose-600 border border-gray-200 text-xs font-bold transition-all"
-                        title="إلغاء التعيين"
-                      >
-                        إلغاء التعيين
-                      </button>
+                        {/* Unassign button if already assigned and user is admin */}
+                        {userRole === 'system_admin' && selectedTicket.assigned_technician_id && (
+                          <button
+                            type="button"
+                            onClick={() => handleAssignEngineer(null)}
+                            className="px-2.5 py-1.5 rounded-xl bg-white/90 hover:bg-rose-50 text-rose-600 border border-gray-200 text-xs font-bold transition-all"
+                            title="إلغاء التعيين"
+                          >
+                            إلغاء التعيين
+                          </button>
+                        )}
+
+                        {assignSearchOpen && (
+                          <div className="absolute right-0 top-full mt-1.5 w-72 bg-white rounded-2xl shadow-2xl border border-gray-200 p-2.5 z-50 space-y-2 animate-in fade-in duration-100">
+                            <div className="relative">
+                              <Search className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-2.5" />
+                              <input
+                                type="text"
+                                autoFocus
+                                placeholder="بحث بالاسم أو التخصص..."
+                                value={assignSearchQuery}
+                                onChange={(e) => setAssignSearchQuery(e.target.value)}
+                                className="w-full pr-8 pl-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-200 text-xs focus:outline-none focus:ring-1 focus:ring-[#4A90D9]"
+                              />
+                            </div>
+                            <div className="max-h-48 overflow-y-auto space-y-1 text-xs">
+                              {selectedTicket.assigned_technician_id && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    handleAssignEngineer(null);
+                                    setAssignSearchOpen(false);
+                                  }}
+                                  className="w-full text-right p-2 rounded-xl text-rose-600 hover:bg-rose-50 font-bold flex items-center justify-between"
+                                >
+                                  <span>-- شاغر (إلغاء التعيين) --</span>
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {qualifiedEngineers
+                                .filter((emp) =>
+                                  emp.full_name.toLowerCase().includes(assignSearchQuery.toLowerCase()) ||
+                                  (emp.position?.name && emp.position.name.toLowerCase().includes(assignSearchQuery.toLowerCase()))
+                                )
+                                .map((emp) => {
+                                  const isCurrent = selectedTicket.assigned_technician_id === emp.id;
+                                  return (
+                                    <button
+                                      key={emp.id}
+                                      type="button"
+                                      onClick={() => {
+                                        handleAssignEngineer(emp.id);
+                                        setAssignSearchOpen(false);
+                                      }}
+                                      className={`w-full text-right p-2 rounded-xl flex items-center justify-between transition-all ${
+                                        isCurrent
+                                          ? 'bg-blue-50 text-[#4A90D9] font-bold'
+                                          : 'hover:bg-gray-50 text-gray-800 font-medium'
+                                      }`}
+                                    >
+                                      <div>
+                                        <span className="block">{emp.full_name}</span>
+                                        <span className="text-[10px] text-gray-400">
+                                          {emp.position?.name || (emp.user?.role === 'network_engineer' ? 'مهندس شبكات' : 'مهندس دعم فني')}
+                                        </span>
+                                      </div>
+                                      {isCurrent && <Check className="w-3.5 h-3.5 text-[#4A90D9]" />}
+                                    </button>
+                                  );
+                                })}
+                              {qualifiedEngineers.length === 0 && (
+                                <p className="text-[11px] text-gray-400 p-2 text-center">
+                                  لا يوجد موظفون بصلاحية مهندس أو فني مسجلين
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -926,10 +1062,15 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
               {/* Ticket Information Grid (Responsive 1-col on mobile, 2-col on desktop) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 p-3.5 sm:p-4 rounded-2xl bg-white/70 border border-white/80 text-xs shadow-2xs">
                 <div className="p-2.5 rounded-xl bg-gray-50/70 border border-gray-100">
-                  <span className="text-[#8E8E93] block text-[11px] font-semibold">مقدم البلاغ:</span>
+                  <span className="text-[#8E8E93] block text-[11px] font-semibold">صاحب البلاغ:</span>
                   <span className="font-extrabold text-[#1A1A2E] text-xs sm:text-sm block mt-0.5 truncate">
                     {selectedTicket.requester?.full_name || 'غير معروف'}
                   </span>
+                  {selectedTicket.actual_reporter_name && selectedTicket.actual_reporter_name !== selectedTicket.requester?.full_name && (
+                    <span className="text-[10px] text-blue-700 block mt-0.5 font-medium">
+                      مقدم البلاغ الفعلي: {selectedTicket.actual_reporter_name}
+                    </span>
+                  )}
                 </div>
 
                 <div className="p-2.5 rounded-xl bg-gray-50/70 border border-gray-100">
@@ -1493,8 +1634,8 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   </div>
                 )}
 
-                {/* Action: Completion Review & Rating (Approval Authority) */}
-                {selectedTicket.status === 'completion_submitted' && (
+                {/* Action: Completion Review & Rating - Restricted to System Admin only */}
+                {userRole === 'system_admin' && selectedTicket.status === 'completion_submitted' && (
                   <div className="space-y-3">
                     <span className="text-xs font-bold text-[#1A1A2E] block">
                       اعتماد الإنجاز وإغلاق التذكرة (يتطلب تقييماً من 0 إلى 10):
@@ -1584,34 +1725,36 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   )}
               </div>
 
-              {/* Ticket Status History Timeline (Audit Trail) */}
-              <div className="space-y-2">
-                <h4 className="text-xs font-bold text-[#1A1A2E] flex items-center gap-1.5">
-                  <History className="w-4 h-4 text-[#8E8E93]" />
-                  <span>سجل تتبع الحالات والعمليات</span>
-                </h4>
-                <div className="max-h-36 overflow-y-auto space-y-1.5 p-2 rounded-2xl bg-white/50 border border-white/60">
-                  {ticketHistory.map((h) => (
-                    <div
-                      key={h.id}
-                      className="text-[11px] p-2.5 rounded-xl bg-white/90 border border-gray-100 flex items-start sm:items-center justify-between gap-2"
-                    >
-                      <div>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-extrabold text-[#1A1A2E]">{h.action}</span>
-                          <span className="text-[#8E8E93] text-[10px]">
-                            ({h.from_status || 'البداية'} → {h.to_status})
-                          </span>
+              {/* Ticket Status History Timeline (Audit Trail) - Restricted to System Admin only */}
+              {userRole === 'system_admin' && (
+                <div className="space-y-2">
+                  <h4 className="text-xs font-bold text-[#1A1A2E] flex items-center gap-1.5">
+                    <History className="w-4 h-4 text-[#8E8E93]" />
+                    <span>سجل تتبع الحالات والعمليات</span>
+                  </h4>
+                  <div className="max-h-36 overflow-y-auto space-y-1.5 p-2 rounded-2xl bg-white/50 border border-white/60">
+                    {ticketHistory.map((h) => (
+                      <div
+                        key={h.id}
+                        className="text-[11px] p-2.5 rounded-xl bg-white/90 border border-gray-100 flex items-start sm:items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-extrabold text-[#1A1A2E]">{h.action}</span>
+                            <span className="text-[#8E8E93] text-[10px]">
+                              ({h.from_status || 'البداية'} → {h.to_status})
+                            </span>
+                          </div>
+                          {h.comment && <p className="text-gray-600 mt-0.5 text-[10px]">{h.comment}</p>}
                         </div>
-                        {h.comment && <p className="text-gray-600 mt-0.5 text-[10px]">{h.comment}</p>}
+                        <span className="font-mono text-[#8E8E93] text-[10px] shrink-0">
+                          {new Date(h.created_at).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })}
+                        </span>
                       </div>
-                      <span className="font-mono text-[#8E8E93] text-[10px] shrink-0">
-                        {new Date(h.created_at).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })}
-                      </span>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Modal Footer */}
@@ -1730,20 +1873,34 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
 
                 <div>
                   <label className="text-xs font-bold text-[#1A1A2E] block mb-1">
-                    المهندس المعين (تحديث فوري)
+                    تعيين مهندس الصيانة (مهندسون وفنيون فقط)
                   </label>
-                  <select
-                    value={editTechnicianId}
-                    onChange={(e) => setEditTechnicianId(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl bg-white border border-gray-200 text-xs font-semibold focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
-                  >
-                    <option value="">-- غير معين (شاغر) --</option>
-                    {employees.map((emp) => (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.full_name} {emp.position ? `(${emp.position.name})` : ''}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="space-y-1.5">
+                    <input
+                      type="text"
+                      placeholder="بحث في قائمة المهندسين والفنيين..."
+                      value={editTechSearch}
+                      onChange={(e) => setEditTechSearch(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-lg bg-gray-50 border border-gray-200 text-xs"
+                    />
+                    <select
+                      value={editTechnicianId}
+                      onChange={(e) => setEditTechnicianId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-semibold focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
+                    >
+                      <option value="">-- غير معين (شاغر) --</option>
+                      {qualifiedEngineers
+                        .filter((emp) =>
+                          emp.full_name.toLowerCase().includes(editTechSearch.toLowerCase()) ||
+                          (emp.position?.name && emp.position.name.toLowerCase().includes(editTechSearch.toLowerCase()))
+                        )
+                        .map((emp) => (
+                          <option key={emp.id} value={emp.id}>
+                            {emp.full_name} {emp.position ? `(${emp.position.name})` : ''}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1804,6 +1961,77 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3.5 text-xs">
+              {/* Requester / Owner & Actual Submitter Fields */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-2xl bg-blue-50/50 border border-blue-100">
+                <div>
+                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">
+                    اسم صاحب البلاغ *
+                  </label>
+                  {(userRole === 'system_admin' || userRole === 'network_engineer' || userRole === 'support_engineer') ? (
+                    <div className="space-y-1">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-2.5" />
+                        <input
+                          type="text"
+                          placeholder="بحث عن موظف بالاسم أو الرقم..."
+                          value={ownerSearchQuery}
+                          onChange={(e) => setOwnerSearchQuery(e.target.value)}
+                          className="w-full pr-8 pl-2.5 py-1.5 rounded-xl bg-white border border-gray-200 text-xs focus:ring-1 focus:ring-[#4A90D9] focus:outline-none"
+                        />
+                      </div>
+                      <select
+                        value={ticketOwnerId}
+                        onChange={(e) => {
+                          setTicketOwnerId(e.target.value);
+                          setNewAssetId('');
+                        }}
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold text-[#1A1A2E] focus:ring-2 focus:ring-[#4A90D9] focus:outline-none cursor-pointer"
+                      >
+                        {employees
+                          .filter((emp) =>
+                            emp.full_name.toLowerCase().includes(ownerSearchQuery.toLowerCase()) ||
+                            emp.employee_code.toLowerCase().includes(ownerSearchQuery.toLowerCase())
+                          )
+                          .map((emp) => {
+                            const unit = orgUnits.find((u) => u.id === emp.organizational_unit_id);
+                            return (
+                              <option key={emp.id} value={emp.id}>
+                                {emp.full_name} {unit ? `(${unit.name})` : ''}
+                              </option>
+                            );
+                          })}
+                      </select>
+                    </div>
+                  ) : (
+                    <div>
+                      <select
+                        value={ticketOwnerId}
+                        disabled
+                        className="w-full px-3 py-2.5 rounded-xl bg-gray-100/90 border border-gray-200 text-xs font-bold text-[#1A1A2E] cursor-not-allowed"
+                      >
+                        <option value={currentUserEmployee?.id || myEmpId}>
+                          {currentUserEmployee?.full_name || currentUser?.employee?.full_name || 'مختص'} ({orgUnits.find((u) => u.id === currentUserEmployee?.organizational_unit_id)?.name || 'مختص'})
+                        </option>
+                      </select>
+                      <span className="text-[10px] text-gray-400 mt-0.5 block">يظهر اسمك تلقائياً كصاحب البلاغ</span>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">
+                    اسم مقدم البلاغ (الفعلي)
+                  </label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={currentUserEmployee?.full_name || currentUser?.employee?.full_name || 'المستخدم الحالي'}
+                    className="w-full px-3 py-2.5 rounded-xl bg-gray-100/90 border border-gray-200 text-xs font-bold text-[#1A1A2E] cursor-default"
+                  />
+                  <span className="text-[10px] text-blue-600 mt-0.5 block">المستخدم الفعلي القائم بتسجيل البلاغ</span>
+                </div>
+              </div>
+
               <div>
                 <label className="text-xs font-bold text-[#1A1A2E] block mb-1">
                   موضوع العطل / البلاغ *
@@ -1862,21 +2090,52 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
               </div>
 
               <div>
-                <label className="text-xs font-bold text-[#1A1A2E] block mb-1">
-                  الأصل التقني المرتبط (اختياري)
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-bold text-[#1A1A2E]">
+                    الجهاز المقدم البلاغ لأجله (المرتبط بإدارة أو دائرة صاحب البلاغ)
+                  </label>
+                  {ownerUnit && (
+                    <span className="text-[10px] font-bold text-[#4A90D9] bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-100">
+                      أجهزة {ownerUnit.name} ({availableAssetsForOwner.length} جهاز)
+                    </span>
+                  )}
+                </div>
                 <select
                   value={newAssetId}
                   onChange={(e) => setNewAssetId(e.target.value)}
                   className="w-full px-3 py-2.5 rounded-xl bg-white border border-gray-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
                 >
                   <option value="">-- بدون ارتباط بأصل محدد --</option>
-                  {assets.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.display_name} ({a.asset_tag})
-                    </option>
-                  ))}
+                  {availableAssetsForOwner.map((a) => {
+                    const assignedColleague = employees.find((e) => e.id === a.assigned_employee_id);
+                    const isColleague = assignedColleague && assignedColleague.id !== selectedOwner?.id;
+                    return (
+                      <option key={a.id} value={a.id}>
+                        {a.display_name} ({a.asset_tag}) {isColleague ? ` - [خاص بالزميل: ${assignedColleague.full_name}]` : ''}
+                      </option>
+                    );
+                  })}
                 </select>
+
+                {/* Colleague device notice if colleague asset selected */}
+                {(() => {
+                  const chosenAsset = assets.find((a) => a.id === newAssetId);
+                  const assignedColleague = employees.find((e) => e.id === chosenAsset?.assigned_employee_id);
+                  if (chosenAsset && assignedColleague && assignedColleague.id !== (currentUserEmployee?.id || myEmpId)) {
+                    return (
+                      <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <div>
+                          <span className="font-bold">تقديم بلاغ لجهاز زميل:</span>
+                          <span className="block text-[11px] mt-0.5">
+                            تم اختيار جهاز الزميل (<strong>{assignedColleague.full_name}</strong>)، وسيتم تسجيل اسمك كمقدم البلاغ الفعلي ({currentUserEmployee?.full_name || currentUser?.employee?.full_name || 'مقدم البلاغ'}).
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  }
+                  return null;
+                })()}
               </div>
             </div>
 

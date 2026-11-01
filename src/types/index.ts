@@ -314,6 +314,7 @@ export interface MaintenanceTicket {
   completion_summary?: string | null;
   completion_rating?: number | null; // 0 to 10
   return_reason?: string | null;
+  actual_reporter_name?: string | null;
   created_at: number;
   updated_at: number;
   server_version: number;
@@ -415,6 +416,7 @@ export interface InventorySupplyInvoice {
   supplier: string;
   paid_amount: number;
   total_amount: number;
+  approved_quote_price?: number;
   currency: InvoiceCurrency;
   responsible_employee_id: string;
   status: InvoiceStatus;

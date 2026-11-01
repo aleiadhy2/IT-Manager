@@ -23,7 +23,7 @@ import { db } from './data/localDb';
 import { CheckCircle2, AlertTriangle } from 'lucide-react';
 
 export default function App() {
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(true);
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
   const [, setDbVersion] = useState(0);
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
   const [isSyncing, setIsSyncing] = useState<boolean>(false);

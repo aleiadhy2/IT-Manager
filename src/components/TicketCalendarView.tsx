@@ -20,6 +20,7 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import { MaintenanceTicket, TicketPriority, TicketStatus, UserRole } from '../types';
+import { db } from '../data/localDb';
 
 export const STATUS_CONFIG: Record<
   TicketStatus,
@@ -158,24 +159,8 @@ export const TicketCalendarView: React.FC<TicketCalendarViewProps> = ({
   const [currentYear, setCurrentYear] = useState<number>(today.getFullYear());
   const [currentMonth, setCurrentMonth] = useState<number>(today.getMonth());
 
-  // Interactive filters by Ticket Category (نوع التذكرة) and Status
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  // Interactive filters by Status
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
-
-  // Day inspection modal
-  const [activeDayModal, setActiveDayModal] = useState<{
-    date: Date;
-    dayTickets: typeof tickets;
-  } | null>(null);
-
-  // Available categories derived dynamically from tickets + base standard categories
-  const categories = useMemo(() => {
-    const defaultCats = ['أجهزة وطرفيات', 'شبكات وربط', 'أنظمة وبرمجيات', 'أخرى'];
-    const customCats = tickets
-      .map((t) => t.issue_category)
-      .filter((c): c is string => Boolean(c && !defaultCats.includes(c)));
-    return ['all', ...defaultCats, ...Array.from(new Set(customCats))];
-  }, [tickets]);
 
   // Navigate to previous month (In RTL, clicking right is previous or intuitive arrows)
   const handlePrevMonth = () => {
@@ -204,19 +189,21 @@ export const TicketCalendarView: React.FC<TicketCalendarViewProps> = ({
     setCurrentMonth(now.getMonth());
   };
 
-  // Filtered tickets based on category and status
+  // Day inspection modal
+  const [activeDayModal, setActiveDayModal] = useState<{
+    date: Date;
+    dayTickets: typeof tickets;
+  } | null>(null);
+
+  // Filtered tickets based on status
   const filteredTickets = useMemo(() => {
     return tickets.filter((t) => {
-      if (selectedCategory !== 'all') {
-        const cat = t.issue_category || 'أخرى';
-        if (cat !== selectedCategory) return false;
-      }
       if (selectedStatus !== 'all') {
         if (t.status !== selectedStatus) return false;
       }
       return true;
     });
-  }, [tickets, selectedCategory, selectedStatus]);
+  }, [tickets, selectedStatus]);
 
   // Calendar matrix calculation
   const calendarDays = useMemo(() => {
@@ -277,6 +264,27 @@ export const TicketCalendarView: React.FC<TicketCalendarViewProps> = ({
     }).length;
   }, [filteredTickets, currentYear, currentMonth]);
 
+  // Total tickets count for the current user
+  const userTicketsCount = useMemo(() => {
+    const currentUser = db.getCurrentUser();
+    const myEmpId = currentUser?.employee_id || '';
+    const myUserId = currentUser?.id || '';
+
+    if (currentRole === 'specialist_employee') {
+      const myTickets = tickets.filter(
+        (t) => t.requester_employee_id === myEmpId || t.requester_employee_id === myUserId
+      );
+      return myTickets.length > 0 ? myTickets.length : tickets.length;
+    }
+    if (currentRole === 'network_engineer' || currentRole === 'support_engineer') {
+      const assigned = tickets.filter(
+        (t) => t.assigned_technician_id === myEmpId || t.assigned_technician_id === myUserId
+      );
+      return assigned.length > 0 ? assigned.length : tickets.length;
+    }
+    return tickets.length;
+  }, [tickets, currentRole]);
+
   const getCategoryIcon = (category?: string | null) => {
     switch (category) {
       case 'شبكات وربط':
@@ -293,14 +301,11 @@ export const TicketCalendarView: React.FC<TicketCalendarViewProps> = ({
       {/* Calendar Top Header: Title, Scope Info, Month Navigation */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-gray-100 pb-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-xs font-bold text-[#4A90D9] mb-1.5">
-            <CalendarIcon className="w-3.5 h-3.5" />
-            <span>مخطط تقويم البلاغات التشغيلي (Interactive Maintenance Calendar)</span>
-          </div>
-          <h2 className="text-lg sm:text-xl font-extrabold text-[#1A1A2E] flex items-center gap-2">
-            <span>تقويم البلاغات حسب التاريخ والنوع والحالة</span>
-            <span className="text-xs font-mono font-bold text-[#4A90D9] bg-blue-50 px-2.5 py-0.5 rounded-xl border border-blue-100">
-              {currentMonthTicketsCount} بلاغ هذا الشهر
+          <h2 className="text-sm sm:text-base font-bold text-[#1A1A2E] flex items-center gap-2 flex-wrap">
+            <span>لوحة البلاغات</span>
+            <span className="text-xs font-bold text-[#4A90D9] bg-blue-50 px-2.5 py-0.5 rounded-xl border border-blue-100 inline-flex items-center gap-1.5">
+              <span className="text-[#4A4A5A] font-medium text-[11px]">إجمالي البلاغات:</span>
+              <span className="font-mono font-extrabold">{userTicketsCount}</span>
             </span>
           </h2>
           <p className="text-xs text-[#8E8E93] mt-0.5">
@@ -354,39 +359,15 @@ export const TicketCalendarView: React.FC<TicketCalendarViewProps> = ({
         </div>
       </div>
 
-      {/* Filter Row: Category (نوع التذكرة) + Status Pills */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 text-xs bg-white/60 p-3 rounded-2xl border border-white">
-        {/* Category Pills (نوع التذكرة) */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="font-bold text-[#1A1A2E] flex items-center gap-1 shrink-0 text-[11px]">
-            <Tag className="w-3.5 h-3.5 text-[#4A90D9]" />
-            <span>نوع التذكرة:</span>
-          </span>
-          {categories.map((cat) => {
-            const isCatActive = selectedCategory === cat;
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-2.5 py-1 rounded-xl font-bold transition-all text-[11px] cursor-pointer ${
-                  isCatActive
-                    ? 'bg-[#4A90D9] text-white shadow-xs shadow-[#4A90D9]/30'
-                    : 'bg-white hover:bg-gray-100 text-[#4A4A5A] border border-gray-200/80'
-                }`}
-              >
-                {cat === 'all' ? 'كافة الأنواع' : cat}
-              </button>
-            );
-          })}
+      {/* Filter Row: Status Dropdown only */}
+      <div className="flex items-center justify-between gap-3 text-xs bg-white/60 p-2.5 px-3.5 rounded-2xl border border-white">
+        <div className="flex items-center gap-1.5 text-xs text-[#4A4A5A]">
+          <Filter className="w-3.5 h-3.5 text-[#4A90D9]" />
+          <span className="font-bold text-[#1A1A2E]">الحالة:</span>
         </div>
 
         {/* Status Dropdown/Filter */}
         <div className="flex items-center gap-2 shrink-0">
-          <span className="font-bold text-[#1A1A2E] flex items-center gap-1 text-[11px]">
-            <Filter className="w-3.5 h-3.5 text-[#B8A9E8]" />
-            <span>الحالة:</span>
-          </span>
           <select
             value={selectedStatus}
             onChange={(e) => setSelectedStatus(e.target.value)}

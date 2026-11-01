@@ -25,6 +25,13 @@ export const OrgStructureSettings: React.FC = () => {
   const [unitParentId, setUnitParentId] = useState('');
   const [unitNotes, setUnitNotes] = useState('');
 
+  const UNIT_TYPE_OPTIONS: { id: UnitType; label: string }[] = [
+    { id: 'general_admin', label: 'إدارة عامة' },
+    { id: 'department', label: 'إدارة فرعية' },
+    { id: 'division', label: 'شعبة فنية' },
+    { id: 'circle', label: 'دائرة قضائية' },
+  ];
+
   const getUnitTypeLabel = (t: UnitType) => {
     switch (t) {
       case 'general_admin':
@@ -34,7 +41,7 @@ export const OrgStructureSettings: React.FC = () => {
       case 'division':
         return 'شعبة فنية';
       case 'circle':
-        return 'دائرة متابعة';
+        return 'دائرة قضائية';
     }
   };
 
@@ -102,7 +109,7 @@ export const OrgStructureSettings: React.FC = () => {
         <div>
           <h3 className="text-base font-bold text-[#1A1A2E] flex items-center gap-2">
             <Building2 className="w-5 h-5 text-[#4A90D9]" />
-            <span>الهيكل التنظيمي والشجرة الإدارية</span>
+            <span>الهيكل التنظيمي</span>
           </h3>
           <p className="text-xs text-[#4A4A5A] mt-0.5">
             تحديد الهرم المؤسسي والإدارات العامة والفرعية والدوائر التابعة لصلاحية مدير النظام
@@ -224,17 +231,26 @@ export const OrgStructureSettings: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-xs font-bold text-[#1A1A2E] block mb-1">نوع الوحدة</label>
-                <select
-                  value={unitType}
-                  onChange={(e) => setUnitType(e.target.value as UnitType)}
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs"
-                >
-                  <option value="general_admin">إدارة عامة</option>
-                  <option value="department">إدارة فرعية</option>
-                  <option value="division">شعبة فنية</option>
-                  <option value="circle">دائرة متابعة</option>
-                </select>
+                <label className="text-xs font-bold text-[#1A1A2E] block mb-1.5">نوع الوحدة</label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-gray-100/80 rounded-2xl border border-gray-200/80">
+                  {UNIT_TYPE_OPTIONS.map((opt) => {
+                    const isSelected = unitType === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setUnitType(opt.id)}
+                        className={`py-2 px-2 rounded-xl text-xs font-bold transition-all text-center ${
+                          isSelected
+                            ? 'bg-[#4A90D9] text-white shadow-sm shadow-[#4A90D9]/30'
+                            : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div>
@@ -307,37 +323,45 @@ export const OrgStructureSettings: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">نوع الوحدة</label>
-                  <select
-                    value={unitType}
-                    onChange={(e) => setUnitType(e.target.value as UnitType)}
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs"
-                  >
-                    <option value="general_admin">إدارة عامة</option>
-                    <option value="department">إدارة فرعية</option>
-                    <option value="division">شعبة فنية</option>
-                    <option value="circle">دائرة متابعة</option>
-                  </select>
+              <div>
+                <label className="text-xs font-bold text-[#1A1A2E] block mb-1.5">نوع الوحدة</label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-gray-100/80 rounded-2xl border border-gray-200/80">
+                  {UNIT_TYPE_OPTIONS.map((opt) => {
+                    const isSelected = unitType === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setUnitType(opt.id)}
+                        className={`py-2 px-2 rounded-xl text-xs font-bold transition-all text-center ${
+                          isSelected
+                            ? 'bg-[#4A90D9] text-white shadow-sm shadow-[#4A90D9]/30'
+                            : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
                 </div>
-                <div>
-                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">الوحدة الأم</label>
-                  <select
-                    value={unitParentId}
-                    onChange={(e) => setUnitParentId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs"
-                  >
-                    <option value="">-- رأس الهيكل (بدون) --</option>
-                    {orgUnits
-                      .filter((u) => u.id !== editingUnit.id)
-                      .map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name}
-                        </option>
-                      ))}
-                  </select>
-                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-[#1A1A2E] block mb-1">الوحدة الأم</label>
+                <select
+                  value={unitParentId}
+                  onChange={(e) => setUnitParentId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs"
+                >
+                  <option value="">-- رأس الهيكل (بدون) --</option>
+                  {orgUnits
+                    .filter((u) => u.id !== editingUnit.id)
+                    .map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name}
+                      </option>
+                    ))}
+                </select>
               </div>
 
               <div>
