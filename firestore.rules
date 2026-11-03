@@ -74,6 +74,18 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    match /inventory_supply_invoices/{id} {
+      allow read, write: if true;
+    }
+
+    match /official_requests/{id} {
+      allow read, write: if true;
+    }
+
+    match /item_catalogs/{id} {
+      allow read, write: if true;
+    }
+
     match /audit_logs/{id} {
       allow read, write: if true;
     }

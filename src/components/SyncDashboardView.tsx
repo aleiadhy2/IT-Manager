@@ -16,11 +16,18 @@ import {
   History,
   Cloud,
   UploadCloud,
+  DownloadCloud,
   Server,
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { AuditLog, SyncQueueItem, SyncStatus } from '../types';
-import { syncUserDataToFirestore, UserDataSyncResult, ROLE_LABELS } from '../services/firestoreSync';
+import {
+  syncUserDataToFirestore,
+  pullServerDataToLocal,
+  UserDataSyncResult,
+  ServerDataPullResult,
+  ROLE_LABELS,
+} from '../services/firestoreSync';
 
 interface SyncDashboardViewProps {
   onSyncNow: () => void;
@@ -37,7 +44,9 @@ export const SyncDashboardView: React.FC<SyncDashboardViewProps> = ({ onSyncNow,
   const [manualPayloadText, setManualPayloadText] = useState('');
   const [activeTab, setActiveTab] = useState<'queue' | 'audit'>('queue');
   const [isMigrating, setIsMigrating] = useState(false);
+  const [isPulling, setIsPulling] = useState(false);
   const [migrationResult, setMigrationResult] = useState<UserDataSyncResult | null>(null);
+  const [pullResult, setPullResult] = useState<ServerDataPullResult | null>(null);
 
   const handleRunMigration = async () => {
     setIsMigrating(true);
@@ -58,6 +67,32 @@ export const SyncDashboardView: React.FC<SyncDashboardViewProps> = ({ onSyncNow,
       });
     } finally {
       setIsMigrating(false);
+    }
+  };
+
+  const handleRunPull = async () => {
+    setIsPulling(true);
+    setPullResult(null);
+    try {
+      const pullPromise = pullServerDataToLocal();
+      const timeoutPromise = new Promise<ServerDataPullResult>((_, reject) =>
+        setTimeout(() => reject(new Error('استغرقت العملية وقتاً أطول من المتوقع (مهلة الاتصال)')), 20000)
+      );
+      const res = await Promise.race([pullPromise, timeoutPromise]);
+      setPullResult(res);
+    } catch (e: any) {
+      setPullResult({
+        success: false,
+        totalDocuments: 0,
+        totalCollections: 0,
+        details: {},
+        userRole: currentRole,
+        userRoleLabel: roleLabel,
+        userName: currentUser?.employee?.full_name || 'المستخدم',
+        error: e.message || 'فشل سحب وتحديث البيانات من السيرفر',
+      });
+    } finally {
+      setIsPulling(false);
     }
   };
 
@@ -149,7 +184,17 @@ export const SyncDashboardView: React.FC<SyncDashboardViewProps> = ({ onSyncNow,
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              onClick={handleRunPull}
+              disabled={isPulling}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold shadow-md shadow-emerald-500/20 transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+              title="سحب وتحديث جميع البيانات من السيرفر السحابي إلى التخزين المحلي"
+            >
+              <DownloadCloud className={`w-4 h-4 ${isPulling ? 'animate-bounce' : ''}`} />
+              <span>{isPulling ? 'جاري سحب البيانات...' : 'سحب من السيرفر (Pull Data)'}</span>
+            </button>
+
             <button
               onClick={handleRunMigration}
               disabled={isMigrating}
@@ -161,6 +206,62 @@ export const SyncDashboardView: React.FC<SyncDashboardViewProps> = ({ onSyncNow,
             </button>
           </div>
         </div>
+
+        {pullResult && (
+          <div
+            className={`p-4 rounded-2xl text-xs space-y-2 border ${
+              pullResult.success
+                ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                : 'bg-rose-50 text-rose-900 border-rose-200'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-bold">
+                {pullResult.success ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+                )}
+                <span>
+                  {pullResult.success
+                    ? `تم بنجاح سحب وتحديث (${pullResult.totalDocuments} سجل بيانات عبر ${pullResult.totalCollections} جدول) من السيرفر السحابي إلى التخزين المحلي!`
+                    : `خطأ أثناء سحب البيانات من السيرفر: ${pullResult.error}`}
+                </span>
+              </div>
+              <button
+                onClick={() => setPullResult(null)}
+                className="p-1 hover:bg-black/5 rounded-lg cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {pullResult.success && (
+              <div className="pt-1 border-t border-emerald-200/60">
+                <div className="flex items-center justify-between text-[11px] mb-1.5 text-emerald-800">
+                  <span>تفاصيل السجلات المسحوبة والمُحدثة محلياً:</span>
+                  <span className="font-semibold text-emerald-700">تم حفظ وتطبيق التحديثات فوراً</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {Object.entries(pullResult.details || {}).map(([label, count]) => (
+                    <span
+                      key={label}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/90 border border-emerald-200 text-emerald-800 font-bold text-[11px]"
+                    >
+                      <span>{label}:</span>
+                      <span className="font-mono text-emerald-900">{count}</span>
+                    </span>
+                  ))}
+                  {pullResult.totalDocuments === 0 && (
+                    <span className="text-[11px] text-emerald-700 italic">
+                      تم الاتصال بالسيرفر بنجاح، لا توجد سجلات حالية على السيرفر لجلبها.
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {migrationResult && (
           <div

@@ -19,6 +19,7 @@ import {
   Fingerprint,
   Cloud,
   UploadCloud,
+  DownloadCloud,
   AlertTriangle,
   X,
   Package,
@@ -28,7 +29,7 @@ import { OrgStructureSettings } from './OrgStructureSettings';
 import { JobPositionsSettings } from './JobPositionsSettings';
 import { ItemCatalogSettings } from './ItemCatalogSettings';
 import { db } from '../data/localDb';
-import { syncUserDataToFirestore, UserDataSyncResult } from '../services/firestoreSync';
+import { syncUserDataToFirestore, pullServerDataToLocal, UserDataSyncResult } from '../services/firestoreSync';
 
 export const SettingsView: React.FC = () => {
   const currentUser = db.getCurrentUser();
@@ -38,7 +39,38 @@ export const SettingsView: React.FC = () => {
     localStorage.getItem('it_support_biometric_enabled') === 'true'
   );
   const [isMigrating, setIsMigrating] = useState(false);
+  const [isPulling, setIsPulling] = useState(false);
   const [migrationStatus, setMigrationStatus] = useState<{ success: boolean; message: string } | null>(null);
+
+  const handlePullFromFirestore = async () => {
+    setIsPulling(true);
+    setMigrationStatus(null);
+    try {
+      const pullPromise = pullServerDataToLocal();
+      const timeoutPromise = new Promise<any>((_, reject) =>
+        setTimeout(() => reject(new Error('استغرقت العملية وقتاً أطول من المتوقع (مهلة الاتصال)')), 20000)
+      );
+      const res = await Promise.race([pullPromise, timeoutPromise]);
+      if (res.success) {
+        setMigrationStatus({
+          success: true,
+          message: `تم بنجاح سحب وتحديث بياناتك (${res.totalDocuments} سجل بيانات عبر ${res.totalCollections} جدول) من Cloud Firestore إلى قاعدة البيانات المحلية!`,
+        });
+      } else {
+        setMigrationStatus({
+          success: false,
+          message: res.error || 'حدث خطأ أثناء سحب البيانات من السيرفر',
+        });
+      }
+    } catch (err: any) {
+      setMigrationStatus({
+        success: false,
+        message: err.message || 'فشل الاتصال بقاعدة بيانات Firestore السحابية',
+      });
+    } finally {
+      setIsPulling(false);
+    }
+  };
 
   const handleMigrateToFirestore = async () => {
     setIsMigrating(true);
@@ -663,15 +695,27 @@ export const SettingsView: React.FC = () => {
                   </div>
                 </div>
 
-                <button
-                  onClick={handleMigrateToFirestore}
-                  disabled={isMigrating}
-                  className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold transition-all shadow-md shadow-indigo-500/20 cursor-pointer disabled:opacity-50"
-                  title="ترحيل ومزامنة البيانات الخاصة بك فقط إلى Firestore"
-                >
-                  <UploadCloud className={`w-4 h-4 ${isMigrating ? 'animate-bounce' : ''}`} />
-                  <span>{isMigrating ? 'جاري ترحيل ومزامنة البيانات...' : 'ترحيل ومزامنة بياناتي إلى Firestore'}</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={handlePullFromFirestore}
+                    disabled={isPulling}
+                    className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold transition-all shadow-md shadow-emerald-500/20 cursor-pointer disabled:opacity-50"
+                    title="سحب وتحديث جميع البيانات من Firestore إلى التخزين المحلي"
+                  >
+                    <DownloadCloud className={`w-4 h-4 ${isPulling ? 'animate-bounce' : ''}`} />
+                    <span>{isPulling ? 'جاري السحب...' : 'سحب البيانات من السيرفر'}</span>
+                  </button>
+
+                  <button
+                    onClick={handleMigrateToFirestore}
+                    disabled={isMigrating}
+                    className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold transition-all shadow-md shadow-indigo-500/20 cursor-pointer disabled:opacity-50"
+                    title="ترحيل ومزامنة البيانات الخاصة بك فقط إلى Firestore"
+                  >
+                    <UploadCloud className={`w-4 h-4 ${isMigrating ? 'animate-bounce' : ''}`} />
+                    <span>{isMigrating ? 'جاري ترحيل...' : 'ترحيل بياناتي إلى Firestore'}</span>
+                  </button>
+                </div>
               </div>
 
               {migrationStatus && (

@@ -29,10 +29,139 @@ import {
   Printer,
   Lock,
   XCircle,
+  Monitor,
+  Wifi,
+  Laptop,
+  SlidersHorizontal,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { MaintenanceTicket, TicketPriority, TicketStatus } from '../types';
 import { PrintablePartsRequestModal } from './PrintablePartsRequestModal';
+
+const getCategoryStyle = (category?: string | null) => {
+  const cat = category || '';
+  if (cat.includes('شبك') || cat.includes('اتصال')) {
+    return {
+      name: 'شبكات واتصالات',
+      badgeBg: 'bg-cyan-50 text-cyan-800 border-cyan-200/80',
+      accentBg: 'bg-cyan-500',
+      borderLeft: 'border-r-4 border-r-cyan-500',
+      borderHover: 'hover:border-cyan-300',
+      gradient: 'from-cyan-500/10 via-cyan-500/5 to-transparent',
+      icon: Wifi,
+    };
+  }
+  if (cat.includes('برمج') || cat.includes('نظم') || cat.includes('نظام')) {
+    return {
+      name: 'أنظمة وبرمجيات',
+      badgeBg: 'bg-purple-50 text-purple-800 border-purple-200/80',
+      accentBg: 'bg-purple-500',
+      borderLeft: 'border-r-4 border-r-purple-500',
+      borderHover: 'hover:border-purple-300',
+      gradient: 'from-purple-500/10 via-purple-500/5 to-transparent',
+      icon: Laptop,
+    };
+  }
+  if (cat.includes('طابع') || cat.includes('ماسح') || cat.includes('مستلزم')) {
+    return {
+      name: 'طابعات ومستلزمات',
+      badgeBg: 'bg-amber-50 text-amber-800 border-amber-200/80',
+      accentBg: 'bg-amber-500',
+      borderLeft: 'border-r-4 border-r-amber-500',
+      borderHover: 'hover:border-amber-300',
+      gradient: 'from-amber-500/10 via-amber-500/5 to-transparent',
+      icon: Printer,
+    };
+  }
+  // Default: أجهزة وطرفيات
+  return {
+    name: category || 'أجهزة وطرفيات',
+    badgeBg: 'bg-blue-50 text-blue-800 border-blue-200/80',
+    accentBg: 'bg-blue-500',
+    borderLeft: 'border-r-4 border-r-blue-500',
+    borderHover: 'hover:border-blue-300',
+    gradient: 'from-blue-500/10 via-blue-500/5 to-transparent',
+    icon: Monitor,
+  };
+};
+
+const getPriorityStyle = (priority?: string) => {
+  switch (priority) {
+    case 'critical':
+      return {
+        label: 'حرجة',
+        badge: 'bg-rose-50 text-rose-700 border-rose-200',
+        dot: 'bg-rose-500 animate-pulse',
+      };
+    case 'high':
+      return {
+        label: 'عالية',
+        badge: 'bg-orange-50 text-orange-700 border-orange-200',
+        dot: 'bg-orange-500',
+      };
+    case 'medium':
+      return {
+        label: 'متوسطة',
+        badge: 'bg-blue-50 text-blue-700 border-blue-200',
+        dot: 'bg-blue-500',
+      };
+    case 'low':
+      return {
+        label: 'منخفضة',
+        badge: 'bg-slate-50 text-slate-600 border-slate-200',
+        dot: 'bg-slate-400',
+      };
+    default:
+      return {
+        label: priority || 'متوسطة',
+        badge: 'bg-gray-50 text-gray-700 border-gray-200',
+        dot: 'bg-gray-400',
+      };
+  }
+};
+
+const getStatusStyle = (status: string, role?: string, rating?: number | null) => {
+  switch (status) {
+    case 'submitted':
+      return { label: 'تم التقديم', dot: 'bg-blue-500', textColor: 'text-blue-700' };
+    case 'in_progress':
+      return { label: 'قيد التنفيذ', dot: 'bg-sky-500', textColor: 'text-sky-700' };
+    case 'awaiting_parts_approval':
+      return { label: 'بانتظار قطع الغيار', dot: 'bg-amber-500', textColor: 'text-amber-700' };
+    case 'parts_approved':
+      return { label: 'اعتماد القطع', dot: 'bg-emerald-500', textColor: 'text-emerald-700' };
+    case 'parts_partially_approved':
+      return { label: 'قبول جزئي للقطع', dot: 'bg-indigo-500', textColor: 'text-indigo-700' };
+    case 'parts_rejected':
+      return { label: 'قطع معادة', dot: 'bg-rose-500', textColor: 'text-rose-700' };
+    case 'completion_submitted':
+      return { label: 'مراجعة الإنجاز', dot: 'bg-purple-500', textColor: 'text-purple-700' };
+    case 'completed':
+      return {
+        label: role === 'system_admin' && rating != null ? `مكتمل (${rating}/10)` : 'مكتمل',
+        dot: 'bg-emerald-500',
+        textColor: 'text-emerald-700',
+      };
+    case 'returned_for_revision':
+      return { label: 'معاد للمراجعة', dot: 'bg-orange-500', textColor: 'text-orange-700' };
+    default:
+      return { label: status, dot: 'bg-gray-400', textColor: 'text-gray-700' };
+  }
+};
+
+const formatTicketDate = (timestamp?: number | string) => {
+  if (!timestamp) return '';
+  const date = typeof timestamp === 'number' ? new Date(timestamp) : new Date(timestamp);
+  if (isNaN(date.getTime())) return '';
+  const now = new Date();
+  const diffHours = (now.getTime() - date.getTime()) / (1000 * 60 * 60);
+  if (diffHours < 1) return 'الآن';
+  if (diffHours < 24) return `منذ ${Math.floor(diffHours)} س`;
+  if (diffHours < 48) return 'أمس';
+  return date.toLocaleDateString('ar-SA', { month: 'numeric', day: 'numeric' });
+};
 
 interface TicketsViewProps {
   onOpenNewTicketModal?: () => void;
@@ -51,6 +180,8 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
 
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [filterPriority, setFilterPriority] = useState<string>('all');
+  const [filterCategory, setFilterCategory] = useState<string>('all');
+  const [showFilterPanel, setShowFilterPanel] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTicket, setSelectedTicket] = useState<
     | (MaintenanceTicket & {
@@ -225,7 +356,8 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
       if (filterStatus !== 'all' && t.status !== filterStatus) return false;
     }
 
-    // 3. Priority & Search
+    // 3. Category & Priority & Search
+    if (filterCategory !== 'all' && t.issue_category !== filterCategory) return false;
     if (filterPriority !== 'all' && t.priority !== filterPriority) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -453,26 +585,47 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
 
   const ticketHistory = selectedTicket ? db.getTicketHistories(selectedTicket.id) : [];
 
+  const getStatusCount = (statusId: string) => {
+    return tickets.filter((t) => {
+      if (userRole === 'network_engineer' || userRole === 'support_engineer') {
+        const isUnassigned = !t.assigned_technician_id;
+        const isAssignedToMe = t.assigned_technician_id === myEmpId || t.assigned_technician_id === myUserId;
+        if (!isUnassigned && !isAssignedToMe) return false;
+        if (engineerScope === 'my_assigned' && !isAssignedToMe) return false;
+        if (engineerScope === 'unassigned' && !isUnassigned) return false;
+      } else if (userRole === 'specialist_employee') {
+        const isMine = t.requester_employee_id === myEmpId || t.requester_employee_id === myUserId;
+        if (!isMine) return false;
+      }
+      if (statusId === 'all') return t.status !== 'completed';
+      return t.status === statusId;
+    }).length;
+  };
+
+  const activeFiltersCount =
+    (filterStatus !== 'all' ? 1 : 0) +
+    (filterPriority !== 'all' ? 1 : 0) +
+    (filterCategory !== 'all' ? 1 : 0);
+
   return (
-    <div className="space-y-4 sm:space-y-6">
-      {/* Top Bar with Title and Create Button */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
+    <div className="space-y-4 sm:space-y-5 pb-20 sm:pb-16 relative">
+      {/* Top Bar with Title and Quick Counter */}
+      <div className="flex items-center justify-between gap-3">
         <div>
           <h2 className="text-xl sm:text-2xl font-extrabold text-[#1A1A2E] tracking-tight">
             تذاكر وبلاغات الصيانة
           </h2>
-          <p className="text-xs sm:text-sm text-[#4A4A5A]">
-            دورة حياة متكاملة تشمل القبول، حجز قطع الغيار، الاعتماد، وتقييم جودة الإنجاز
+          <p className="text-xs sm:text-sm text-[#4A4A5A] mt-0.5">
+            إدارة ومتابعة طلبات الصيانة، فحص الأجهزة، وتخصيص المهندسين
           </p>
         </div>
 
-        <button
-          onClick={() => setShowCreateModal(true)}
-          className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-[#4A90D9] hover:bg-[#3b7dc1] text-white text-xs sm:text-sm font-bold shadow-md shadow-[#4A90D9]/20 transition-all active:scale-95"
-        >
-          <Plus className="w-4 h-4" />
-          <span>فتح بلاغ صيانة جديد</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/80 border border-gray-200/80 text-xs text-[#4A4A5A] shadow-2xs font-mono">
+            <span className="font-bold text-[#1A1A2E]">{filteredTickets.length}</span>
+            <span>{filteredTickets.length === 1 ? 'بلاغ' : 'بلاغات'}</span>
+          </div>
+        </div>
       </div>
 
       {/* Role-Specific Filter Scope Banner */}
@@ -488,7 +641,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
           <div className="flex items-center gap-1 bg-white/80 p-1 rounded-xl border border-blue-200/80 shadow-2xs w-full sm:w-auto overflow-x-auto">
             <button
               onClick={() => setEngineerScope('all_scope')}
-              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                 engineerScope === 'all_scope'
                   ? 'bg-[#4A90D9] text-white shadow-xs'
                   : 'text-blue-900 hover:bg-blue-100/60'
@@ -498,7 +651,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
             </button>
             <button
               onClick={() => setEngineerScope('my_assigned')}
-              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                 engineerScope === 'my_assigned'
                   ? 'bg-[#4A90D9] text-white shadow-xs'
                   : 'text-blue-900 hover:bg-blue-100/60'
@@ -508,7 +661,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
             </button>
             <button
               onClick={() => setEngineerScope('unassigned')}
-              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                 engineerScope === 'unassigned'
                   ? 'bg-amber-500 text-white shadow-xs'
                   : 'text-amber-900 hover:bg-amber-100/60'
@@ -532,220 +685,312 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
         </div>
       )}
 
-      {/* Filters & Search Row */}
-      <div className="glass-card-t1 rounded-2xl p-3 sm:p-4 border border-white/80 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-        {/* Search Input */}
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-[#8E8E93] absolute right-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="البحث برقم البلاغ، اسم الموظف، أو موضوع العطل..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pr-9 pl-4 py-2 rounded-xl bg-white/70 border border-white/60 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#4A90D9]"
-          />
-        </div>
-
-        {/* Status Tabs */}
-        <div className="flex flex-wrap items-center gap-1.5 p-1 bg-white/60 rounded-xl border border-white/50 overflow-x-auto">
-          {[
-            { id: 'all', label: 'النشطة (الكل)' },
-            { id: 'submitted', label: 'مقدمة' },
-            { id: 'in_progress', label: 'قيد التنفيذ' },
-            { id: 'awaiting_parts_approval', label: 'قطع الغيار' },
-            { id: 'completion_submitted', label: 'مراجعة الإنجاز' },
-            { id: 'returned_for_revision', label: 'معادة' },
-            { id: 'completed', label: 'المكتملة (الأرشيف)' },
-          ].map((tab) => {
-            const count = tickets.filter((t) => {
-              // Role scoping
-              if (userRole === 'network_engineer' || userRole === 'support_engineer') {
-                const isUnassigned = !t.assigned_technician_id;
-                const isAssignedToMe = t.assigned_technician_id === myEmpId || t.assigned_technician_id === myUserId;
-                if (!isUnassigned && !isAssignedToMe) return false;
-                if (engineerScope === 'my_assigned' && !isAssignedToMe) return false;
-                if (engineerScope === 'unassigned' && !isUnassigned) return false;
-              } else if (userRole === 'specialist_employee') {
-                const isMine = t.requester_employee_id === myEmpId || t.requester_employee_id === myUserId;
-                if (!isMine) return false;
-              }
-              if (tab.id === 'all') return t.status !== 'completed';
-              return t.status === tab.id;
-            }).length;
-
-            return (
+      {/* Search Input & Collapsible Filter Suite */}
+      <div className="bg-white/90 backdrop-blur-md rounded-2xl p-3 sm:p-3.5 border border-gray-200/80 shadow-xs space-y-2.5">
+        <div className="flex items-center gap-2">
+          {/* Search Box */}
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="البحث برقم البلاغ، اسم الموظف، أو موضوع العطل..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pr-9 pl-8 py-2 rounded-xl bg-gray-50/80 border border-gray-200/80 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#4A90D9] focus:bg-white transition-all"
+            />
+            {searchQuery && (
               <button
-                key={tab.id}
-                onClick={() => setFilterStatus(tab.id)}
-                className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap flex items-center gap-1.5 ${
-                  filterStatus === tab.id
-                    ? tab.id === 'completed'
-                      ? 'bg-emerald-600 text-white shadow-sm'
-                      : 'bg-[#4A90D9] text-white shadow-sm'
-                    : tab.id === 'completed'
-                    ? 'text-emerald-700 hover:bg-emerald-50'
-                    : 'text-[#4A4A5A] hover:text-[#1A1A2E]'
-                }`}
+                onClick={() => setSearchQuery('')}
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-0.5 cursor-pointer"
               >
-                <span>{tab.label}</span>
-                <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-                    filterStatus === tab.id
-                      ? 'bg-white/30 text-white font-bold'
-                      : tab.id === 'completed'
-                      ? 'bg-emerald-100 text-emerald-800 font-bold'
-                      : 'bg-gray-200/70 text-gray-700'
-                  }`}
-                >
-                  {count}
-                </span>
+                <X className="w-3.5 h-3.5" />
               </button>
-            );
-          })}
+            )}
+          </div>
+
+          {/* Filter Toggle Button */}
+          <button
+            onClick={() => setShowFilterPanel(!showFilterPanel)}
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all border cursor-pointer shrink-0 ${
+              showFilterPanel || activeFiltersCount > 0
+                ? 'bg-[#4A90D9] text-white border-[#4A90D9] shadow-xs'
+                : 'bg-white hover:bg-gray-50 text-gray-700 border-gray-200/80'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>الفلاتر</span>
+            {activeFiltersCount > 0 && (
+              <span className="w-4 h-4 rounded-full bg-white text-[#4A90D9] text-[10px] font-extrabold flex items-center justify-center">
+                {activeFiltersCount}
+              </span>
+            )}
+            {showFilterPanel ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
         </div>
+
+        {/* Expandable Filter Panel */}
+        {showFilterPanel && (
+          <div className="pt-2.5 border-t border-gray-100 space-y-3 animate-in fade-in slide-in-from-top-1 duration-150">
+            {/* Status Tabs */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[11px] font-bold text-gray-500">حالة البلاغ:</span>
+                {activeFiltersCount > 0 && (
+                  <button
+                    onClick={() => {
+                      setFilterStatus('all');
+                      setFilterPriority('all');
+                      setFilterCategory('all');
+                    }}
+                    className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                  >
+                    إعادة ضبط الفلاتر
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: 'all', label: 'النشطة (الكل)' },
+                  { id: 'submitted', label: 'مقدمة' },
+                  { id: 'in_progress', label: 'قيد التنفيذ' },
+                  { id: 'awaiting_parts_approval', label: 'قطع الغيار' },
+                  { id: 'completion_submitted', label: 'مراجعة الإنجاز' },
+                  { id: 'returned_for_revision', label: 'معادة' },
+                  { id: 'completed', label: 'المكتملة (الأرشيف)' },
+                ].map((tab) => {
+                  const count = getStatusCount(tab.id);
+                  const active = filterStatus === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => setFilterStatus(tab.id)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+                        active
+                          ? tab.id === 'completed'
+                            ? 'bg-emerald-600 text-white shadow-2xs'
+                            : 'bg-[#4A90D9] text-white shadow-2xs'
+                          : 'bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200/70'
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      <span
+                        className={`text-[10px] px-1.5 rounded-full font-mono ${
+                          active ? 'bg-white/30 text-white' : 'bg-gray-200/80 text-gray-600'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Category and Priority Rows */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-gray-100">
+              {/* Category Filter */}
+              <div>
+                <span className="text-[11px] font-bold text-gray-500 block mb-1.5">نوع وتصنيف البلاغ:</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: 'all', label: 'جميع التصنيفات' },
+                    { id: 'أجهزة وطرفيات', label: 'أجهزة وطرفيات' },
+                    { id: 'شبكات واتصالات', label: 'شبكات واتصالات' },
+                    { id: 'أنظمة وبرمجيات', label: 'أنظمة وبرمجيات' },
+                    { id: 'طابعات ومستلزمات', label: 'طابعات ومستلزمات' },
+                  ].map((cat) => (
+                    <button
+                      key={cat.id}
+                      onClick={() => setFilterCategory(cat.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                        filterCategory === cat.id
+                          ? 'bg-purple-600 text-white shadow-2xs'
+                          : 'bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200/70'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Priority Filter */}
+              <div>
+                <span className="text-[11px] font-bold text-gray-500 block mb-1.5">مستوى الأولوية:</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: 'all', label: 'كل الأولويات' },
+                    { id: 'critical', label: 'حرجة' },
+                    { id: 'high', label: 'عالية' },
+                    { id: 'medium', label: 'متوسطة' },
+                    { id: 'low', label: 'منخفضة' },
+                  ].map((pri) => (
+                    <button
+                      key={pri.id}
+                      onClick={() => setFilterPriority(pri.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                        filterPriority === pri.id
+                          ? 'bg-slate-800 text-white shadow-2xs'
+                          : 'bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200/70'
+                      }`}
+                    >
+                      {pri.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Active Filters Pill Summary (When panel is collapsed) */}
+        {!showFilterPanel && activeFiltersCount > 0 && (
+          <div className="flex items-center gap-1.5 flex-wrap pt-1 text-[11px]">
+            <span className="text-gray-400">الفلاتر المطبقة:</span>
+            {filterStatus !== 'all' && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
+                <span>الحالة: {filterStatus === 'completed' ? 'المكتملة' : filterStatus}</span>
+                <button onClick={() => setFilterStatus('all')}><X className="w-3 h-3 hover:text-blue-900 cursor-pointer" /></button>
+              </span>
+            )}
+            {filterCategory !== 'all' && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-200">
+                <span>النوع: {filterCategory}</span>
+                <button onClick={() => setFilterCategory('all')}><X className="w-3 h-3 hover:text-purple-900 cursor-pointer" /></button>
+              </span>
+            )}
+            {filterPriority !== 'all' && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200">
+                <span>الأولوية: {filterPriority}</span>
+                <button onClick={() => setFilterPriority('all')}><X className="w-3 h-3 hover:text-amber-900 cursor-pointer" /></button>
+              </span>
+            )}
+            <button
+              onClick={() => {
+                setFilterStatus('all');
+                setFilterPriority('all');
+                setFilterCategory('all');
+              }}
+              className="text-[10px] text-rose-600 hover:underline mr-1 font-bold cursor-pointer"
+            >
+              مسح الكل
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Tickets List */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+      {/* Tickets Cards Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-3.5">
         {filteredTickets.map((ticket) => {
           const isSavedLocallyOnly = ticket.server_version === 0;
           const isUnassigned = !ticket.assigned_technician_id;
+          const catStyle = getCategoryStyle(ticket.issue_category);
+          const priorityStyle = getPriorityStyle(ticket.priority);
+          const statusStyle = getStatusStyle(ticket.status, userRole, ticket.completion_rating);
+          const CategoryIcon = catStyle.icon;
 
           return (
             <div
               key={ticket.id}
               onClick={() => setSelectedTicket(ticket)}
-              className="glass-card-t2 hover:bg-white/95 rounded-2xl sm:rounded-3xl p-4 sm:p-5 border border-white/70 shadow-xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between space-y-3 sm:space-y-4 group active:scale-[0.99]"
+              className={`group relative bg-white/95 hover:bg-white rounded-2xl p-3.5 border border-gray-200/80 shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex flex-col justify-between gap-2.5 active:scale-[0.99] overflow-hidden ${catStyle.borderLeft} ${catStyle.borderHover}`}
             >
-              <div className="space-y-2.5 sm:space-y-3">
-                {/* Header: Ticket Number, Sync Chip, Priority */}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-extrabold text-[#4A90D9] bg-[#D6E8FA]/70 px-2.5 py-1 rounded-xl border border-[#4A90D9]/20">
-                    {ticket.ticket_number}
-                  </span>
+              {/* Subtle background category gradient tint */}
+              <div className={`absolute inset-0 bg-gradient-to-l ${catStyle.gradient} opacity-40 pointer-events-none`} />
 
-                  <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                    {/* Unassigned badge */}
-                    {isUnassigned ? (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                        <span>غير موزع</span>
-                      </span>
-                    ) : (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100/80 text-blue-900 border border-blue-200">
-                        {ticket.technician?.full_name?.split(' ')[0] || 'مهندس معين'}
+              <div className="relative space-y-2">
+                {/* Header: Category Badge + Priority + Ticket Number */}
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold border ${catStyle.badgeBg}`}>
+                      <CategoryIcon className="w-3 h-3 shrink-0" />
+                      <span>{catStyle.name}</span>
+                    </span>
+
+                    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[10px] font-bold border ${priorityStyle.badge}`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${priorityStyle.dot}`} />
+                      <span>{priorityStyle.label}</span>
+                    </span>
+
+                    {isSavedLocallyOnly && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
+                        محلي
                       </span>
                     )}
-
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                        isSavedLocallyOnly
-                          ? 'bg-amber-100/80 text-amber-900 border-amber-300'
-                          : 'bg-emerald-100/80 text-emerald-800 border-emerald-300'
-                      }`}
-                    >
-                      {isSavedLocallyOnly ? 'محلي' : 'متزامن'}
-                    </span>
-
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        ticket.priority === 'critical'
-                          ? 'bg-rose-100 text-rose-800'
-                          : ticket.priority === 'high'
-                          ? 'bg-amber-100 text-amber-800'
-                          : 'bg-slate-100 text-slate-800'
-                      }`}
-                    >
-                      {ticket.priority === 'critical' ? 'حرجة' : ticket.priority === 'high' ? 'عالية' : 'متوسطة'}
-                    </span>
                   </div>
+
+                  <span className="font-mono text-[11px] font-extrabold text-gray-500 bg-gray-100/90 px-2 py-0.5 rounded-md border border-gray-200/70 shrink-0">
+                    {ticket.ticket_number}
+                  </span>
                 </div>
 
                 {/* Subject & Description */}
                 <div>
-                  <h3 className="text-sm sm:text-base font-bold text-[#1A1A2E] group-hover:text-[#4A90D9] transition-colors line-clamp-1">
+                  <h3 className="text-sm font-bold text-[#1A1A2E] group-hover:text-[#4A90D9] transition-colors line-clamp-1 leading-snug">
                     {ticket.subject}
                   </h3>
-                  <p className="text-xs text-[#4A4A5A] line-clamp-2 mt-1 leading-relaxed">
-                    {ticket.description}
-                  </p>
+                  {ticket.description && (
+                    <p className="text-xs text-gray-500 line-clamp-1 mt-0.5 leading-relaxed">
+                      {ticket.description}
+                    </p>
+                  )}
                 </div>
 
-                {/* Requester & Asset Meta */}
-                <div className="pt-2 border-t border-white/40 space-y-1.5 text-[11px] text-[#4A4A5A]">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <User className="w-3.5 h-3.5 text-[#8E8E93] shrink-0" />
-                    <span className="font-medium">صاحب البلاغ:</span>
-                    <span className="font-semibold text-[#1A1A2E] truncate">{ticket.requester?.full_name}</span>
-                    {ticket.actual_reporter_name && ticket.actual_reporter_name !== ticket.requester?.full_name && (
-                      <span className="text-[10px] text-blue-600 font-medium">
-                        (مقدمه: {ticket.actual_reporter_name})
-                      </span>
-                    )}
+                {/* Meta Row: Requester, Asset, and Assigned Engineer */}
+                <div className="pt-2 border-t border-gray-100/80 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-600">
+                  <div className="flex items-center gap-1 max-w-[150px] truncate" title={ticket.requester?.full_name}>
+                    <User className="w-3 h-3 text-gray-400 shrink-0" />
+                    <span className="truncate font-medium">{ticket.requester?.full_name || 'غير محدد'}</span>
                   </div>
+
                   {ticket.asset && (
-                    <div className="flex items-center gap-1.5">
-                      <Tag className="w-3.5 h-3.5 text-[#8E8E93] shrink-0" />
-                      <span className="font-medium">الأصل:</span>
-                      <span className="font-semibold text-[#1A1A2E] truncate">
-                        {ticket.asset.display_name} ({ticket.asset.asset_tag})
+                    <div className="flex items-center gap-1 max-w-[140px] truncate" title={ticket.asset.display_name}>
+                      <Tag className="w-3 h-3 text-gray-400 shrink-0" />
+                      <span className="truncate font-mono text-[10px] bg-gray-100 px-1.5 py-0.2 rounded border border-gray-200/60">
+                        {ticket.asset.asset_tag}
                       </span>
                     </div>
                   )}
+
+                  <div className="mr-auto flex items-center gap-1">
+                    {isUnassigned ? (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                        <span>شاغر</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-700 bg-blue-50/80 px-1.5 py-0.2 rounded border border-blue-100 max-w-[110px] truncate">
+                        <Wrench className="w-2.5 h-2.5 shrink-0" />
+                        <span className="truncate">{ticket.technician?.full_name?.split(' ')[0] || 'معين'}</span>
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              {/* Status Footer */}
-              <div className="flex items-center justify-between pt-2 border-t border-white/60">
+              {/* Status Footer & Actions */}
+              <div className="relative pt-2 border-t border-gray-100/80 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      ticket.status === 'completed'
-                        ? 'bg-emerald-500'
-                        : ticket.status === 'awaiting_parts_approval'
-                        ? 'bg-amber-500'
-                        : ticket.status === 'parts_rejected'
-                        ? 'bg-rose-500'
-                        : ticket.status === 'parts_partially_approved'
-                        ? 'bg-indigo-500'
-                        : 'bg-blue-500'
-                    }`}
-                  />
-                  <span className="text-xs font-bold text-[#1A1A2E]">
-                    {ticket.status === 'submitted'
-                      ? 'تم التقديم'
-                      : ticket.status === 'in_progress'
-                      ? 'قيد التنفيذ'
-                      : ticket.status === 'awaiting_parts_approval'
-                      ? 'بانتظار اعتماد القطع'
-                      : ticket.status === 'parts_approved'
-                      ? 'اعتماد كامل للقطع'
-                      : ticket.status === 'parts_partially_approved'
-                      ? 'قبول جزئي للقطع'
-                      : ticket.status === 'parts_rejected'
-                      ? 'قطع معادة للمراجعة'
-                      : ticket.status === 'completion_submitted'
-                      ? 'مراجعة الإنجاز'
-                      : ticket.status === 'completed'
-                      ? userRole === 'system_admin' && ticket.completion_rating != null
-                        ? `مكتمل (${ticket.completion_rating}/10)`
-                        : 'مكتمل'
-                      : ticket.status === 'returned_for_revision'
-                      ? 'معاد للمراجعة'
-                      : ticket.status}
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${statusStyle.dot}`} />
+                  <span className={`text-[11px] font-bold ${statusStyle.textColor}`}>
+                    {statusStyle.label}
                   </span>
                 </div>
 
                 <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] text-gray-400 font-mono">
+                    {formatTicketDate(ticket.created_at)}
+                  </span>
                   {canUserEditTicket(ticket) && (
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         openEditTicketModal(ticket);
                       }}
-                      className="px-2.5 py-1 rounded-lg glass-button-t4 text-[11px] font-bold text-[#4A90D9] hover:bg-blue-50"
+                      className="p-1 rounded-md text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                      title="تعديل البلاغ"
                     >
-                      تعديل
+                      <Edit3 className="w-3.5 h-3.5" />
                     </button>
                   )}
                   {userRole === 'system_admin' && (
@@ -754,9 +999,10 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                         e.stopPropagation();
                         handleDeleteTicket(ticket.id);
                       }}
-                      className="px-2.5 py-1 rounded-lg glass-button-t4 text-[11px] font-bold text-rose-600 hover:bg-rose-50"
+                      className="p-1 rounded-md text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                      title="حذف البلاغ"
                     >
-                      حذف
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
@@ -773,6 +1019,18 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
           <p className="text-xs text-[#4A4A5A]">جرّب تغيير فلاتر البحث أو أنشئ بلاغ صيانة جديد.</p>
         </div>
       )}
+
+      {/* Floating Action Button (FAB) for New Ticket */}
+      <button
+        onClick={() => setShowCreateModal(true)}
+        className="fixed bottom-20 sm:bottom-8 left-4 sm:left-8 z-40 flex items-center gap-2.5 px-4 sm:px-5 py-3 sm:py-3.5 rounded-full bg-gradient-to-r from-[#4A90D9] to-[#2B6CB0] text-white font-bold text-xs sm:text-sm shadow-xl shadow-[#4A90D9]/35 hover:shadow-2xl hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer border border-white/30 backdrop-blur-md group"
+        aria-label="بلاغ صيانة جديد"
+      >
+        <div className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center group-hover:rotate-90 transition-transform duration-300">
+          <Plus className="w-4 h-4 text-white stroke-[2.5]" />
+        </div>
+        <span className="tracking-wide">بلاغ صيانة جديد</span>
+      </button>
 
       {/* ========================================================================= */}
       {/* 1. TICKET RECEIPT & DETAILS MODAL (Adaptive Mobile-First Dialog)           */}

@@ -4,7 +4,8 @@
  */
 
 import { db as firestoreDb } from '../firebaseConfig';
-import { doc, setDoc, collection, getDocs } from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
+import { doc, setDoc, collection, getDocs, getDocsFromServer, enableNetwork } from 'firebase/firestore';
 import {
   Asset,
   AssetFieldDefinition,
@@ -2207,68 +2208,65 @@ export class LocalDatabase {
    * One-way Server -> Phone download sync for all system data.
    * Can be invoked automatically during login / splash screen, or manually from the top bar.
    */
-  public async syncFromServerToPhone(): Promise<{ success: boolean; pulled: number; error?: string }> {
+  public async syncFromServerToPhone(): Promise<{
+    success: boolean;
+    pulled: number;
+    details: Record<string, number>;
+    errors?: string[];
+    error?: string;
+  }> {
     if (!this.isOnline()) {
-      return { success: false, pulled: 0, error: 'الجهاز في وضع عدم الاتصال (Offline)' };
+      return { success: false, pulled: 0, details: {}, error: 'الجهاز في وضع عدم الاتصال (Offline)' };
     }
 
     let pulledCount = 0;
+    const details: Record<string, number> = {};
+    const errors: string[] = [];
+
     try {
-      const collectionsToPull = [
-        'organizational_units',
-        'job_positions',
-        'employees',
-        'users',
-        'asset_types',
-        'asset_field_definitions',
-        'asset_field_options',
-        'assets',
-        'maintenance_tickets',
-        'ticket_histories',
-        'ticket_part_requests',
-        'inventory_categories',
-        'inventory_items',
-        'inventory_stock_locations',
-        'inventory_balances',
-        'inventory_transactions',
-        'software_licenses',
-        'inventory_supply_invoices',
-        'official_requests',
-        'item_catalogs',
-      ];
+      try {
+        await enableNetwork(firestoreDb);
+      } catch {
+        // ignore if network already active
+      }
 
-      for (const col of collectionsToPull) {
-        try {
-          const colRef = collection(firestoreDb, col);
-          const snap = await getDocs(colRef);
-          if (snap.empty) continue;
-
-          const docs: any[] = [];
-          snap.forEach((d) => {
-            if (!d.id.startsWith('_schema_init')) {
-              docs.push({ ...d.data(), id: d.id });
-            }
-          });
-
-          if (docs.length === 0) continue;
-          pulledCount += docs.length;
-
-          if (col === 'assets') {
-            const pendingAssetIds = new Set(
-              this.syncQueue
-                .filter((q) => q.entity_type === 'assets' && q.status === 'pending')
-                .map((q) => q.entity_id)
-            );
+      const collectionsToPull: Array<{
+        name: string;
+        label: string;
+        handler: (docs: any[]) => void;
+      }> = [
+        {
+          name: 'organizational_units',
+          label: 'الوحدات التنظيمية',
+          handler: (docs) => {
             docs.forEach((serverDoc) => {
-              if (pendingAssetIds.has(serverDoc.id)) return;
-              const idx = this.assets.findIndex((a) => a.id === serverDoc.id);
+              const idx = this.orgUnits.findIndex((u) => u.id === serverDoc.id);
               if (idx !== -1) {
-                this.assets[idx] = { ...this.assets[idx], ...serverDoc, is_synced: true };
+                this.orgUnits[idx] = { ...this.orgUnits[idx], ...serverDoc };
               } else if (!serverDoc.is_deleted) {
-                this.assets.push({ ...serverDoc, is_synced: true });
+                this.orgUnits.push(serverDoc);
               }
             });
-          } else if (col === 'employees') {
+          },
+        },
+        {
+          name: 'job_positions',
+          label: 'المسميات الوظيفية',
+          handler: (docs) => {
+            docs.forEach((serverDoc) => {
+              const idx = this.jobPositions.findIndex((p) => p.id === serverDoc.id);
+              if (idx !== -1) {
+                this.jobPositions[idx] = { ...this.jobPositions[idx], ...serverDoc };
+              } else if (!serverDoc.is_deleted) {
+                this.jobPositions.push(serverDoc);
+              }
+            });
+          },
+        },
+        {
+          name: 'employees',
+          label: 'بيانات الموظفين',
+          handler: (docs) => {
             const pendingEmpIds = new Set(
               this.syncQueue
                 .filter((q) => q.entity_type === 'employees' && q.status === 'pending')
@@ -2283,7 +2281,12 @@ export class LocalDatabase {
                 this.employees.push(serverDoc);
               }
             });
-          } else if (col === 'users') {
+          },
+        },
+        {
+          name: 'users',
+          label: 'حسابات المستخدمين',
+          handler: (docs) => {
             docs.forEach((serverDoc) => {
               const idx = this.users.findIndex((u) => u.id === serverDoc.id);
               if (idx !== -1) {
@@ -2292,7 +2295,74 @@ export class LocalDatabase {
                 this.users.push(serverDoc);
               }
             });
-          } else if (col === 'maintenance_tickets') {
+          },
+        },
+        {
+          name: 'asset_types',
+          label: 'أنواع الأصول',
+          handler: (docs) => {
+            docs.forEach((serverDoc) => {
+              const idx = this.assetTypes.findIndex((t) => t.id === serverDoc.id);
+              if (idx !== -1) {
+                this.assetTypes[idx] = { ...this.assetTypes[idx], ...serverDoc };
+              } else if (!serverDoc.is_deleted) {
+                this.assetTypes.push(serverDoc);
+              }
+            });
+          },
+        },
+        {
+          name: 'asset_field_definitions',
+          label: 'تعريفات حقول الأصول',
+          handler: (docs) => {
+            docs.forEach((serverDoc) => {
+              const idx = this.fieldDefinitions.findIndex((f) => f.id === serverDoc.id);
+              if (idx !== -1) {
+                this.fieldDefinitions[idx] = { ...this.fieldDefinitions[idx], ...serverDoc };
+              } else if (!serverDoc.is_deleted) {
+                this.fieldDefinitions.push(serverDoc);
+              }
+            });
+          },
+        },
+        {
+          name: 'asset_field_options',
+          label: 'خيارات حقول الأصول',
+          handler: (docs) => {
+            docs.forEach((serverDoc) => {
+              const idx = this.fieldOptions.findIndex((o) => o.id === serverDoc.id);
+              if (idx !== -1) {
+                this.fieldOptions[idx] = { ...this.fieldOptions[idx], ...serverDoc };
+              } else if (!serverDoc.is_deleted) {
+                this.fieldOptions.push(serverDoc);
+              }
+            });
+          },
+        },
+        {
+          name: 'assets',
+          label: 'العهدة والأصول التقنية',
+          handler: (docs) => {
+            const pendingAssetIds = new Set(
+              this.syncQueue
+                .filter((q) => q.entity_type === 'assets' && q.status === 'pending')
+                .map((q) => q.entity_id)
+            );
+            docs.forEach((serverDoc) => {
+              if (pendingAssetIds.has(serverDoc.id)) return;
+              const idx = this.assets.findIndex((a) => a.id === serverDoc.id);
+              if (idx !== -1) {
+                this.assets[idx] = { ...this.assets[idx], ...serverDoc, is_synced: true };
+              } else if (!serverDoc.is_deleted) {
+                this.assets.push({ ...serverDoc, is_synced: true });
+              }
+            });
+          },
+        },
+        {
+          name: 'maintenance_tickets',
+          label: 'تذاكر وبلاغات الصيانة',
+          handler: (docs) => {
             docs.forEach((serverDoc) => {
               const idx = this.tickets.findIndex((t) => t.id === serverDoc.id);
               if (idx !== -1) {
@@ -2301,7 +2371,12 @@ export class LocalDatabase {
                 this.tickets.push(serverDoc);
               }
             });
-          } else if (col === 'ticket_histories') {
+          },
+        },
+        {
+          name: 'ticket_histories',
+          label: 'سجلات تحديثات البلاغات',
+          handler: (docs) => {
             docs.forEach((serverDoc) => {
               const idx = this.ticketHistories.findIndex((h) => h.id === serverDoc.id);
               if (idx !== -1) {
@@ -2310,7 +2385,12 @@ export class LocalDatabase {
                 this.ticketHistories.push(serverDoc);
               }
             });
-          } else if (col === 'ticket_part_requests') {
+          },
+        },
+        {
+          name: 'ticket_part_requests',
+          label: 'طلبات قطع الغيار للبلاغات',
+          handler: (docs) => {
             docs.forEach((serverDoc) => {
               const idx = this.ticketPartRequests.findIndex((p) => p.id === serverDoc.id);
               if (idx !== -1) {
@@ -2319,7 +2399,26 @@ export class LocalDatabase {
                 this.ticketPartRequests.push(serverDoc);
               }
             });
-          } else if (col === 'inventory_items') {
+          },
+        },
+        {
+          name: 'inventory_categories',
+          label: 'تصنيفات المخزون',
+          handler: (docs) => {
+            docs.forEach((serverDoc) => {
+              const idx = this.inventoryCategories.findIndex((c) => c.id === serverDoc.id);
+              if (idx !== -1) {
+                this.inventoryCategories[idx] = { ...this.inventoryCategories[idx], ...serverDoc };
+              } else if (!serverDoc.is_deleted) {
+                this.inventoryCategories.push(serverDoc);
+              }
+            });
+          },
+        },
+        {
+          name: 'inventory_items',
+          label: 'أصناف وقطع المخزون',
+          handler: (docs) => {
             docs.forEach((serverDoc) => {
               const idx = this.inventoryItems.findIndex((i) => i.id === serverDoc.id);
               if (idx !== -1) {
@@ -2328,7 +2427,26 @@ export class LocalDatabase {
                 this.inventoryItems.push(serverDoc);
               }
             });
-          } else if (col === 'inventory_balances') {
+          },
+        },
+        {
+          name: 'inventory_stock_locations',
+          label: 'مستودعات ومواقع التخزين',
+          handler: (docs) => {
+            docs.forEach((serverDoc) => {
+              const idx = this.stockLocations.findIndex((l) => l.id === serverDoc.id);
+              if (idx !== -1) {
+                this.stockLocations[idx] = { ...this.stockLocations[idx], ...serverDoc };
+              } else if (!serverDoc.is_deleted) {
+                this.stockLocations.push(serverDoc);
+              }
+            });
+          },
+        },
+        {
+          name: 'inventory_balances',
+          label: 'أرصدة المخزون',
+          handler: (docs) => {
             docs.forEach((serverDoc) => {
               const idx = this.inventoryBalances.findIndex(
                 (b) => b.item_id === serverDoc.item_id && b.location_id === serverDoc.location_id
@@ -2339,61 +2457,26 @@ export class LocalDatabase {
                 this.inventoryBalances.push(serverDoc);
               }
             });
-          } else if (col === 'inventory_categories') {
+          },
+        },
+        {
+          name: 'inventory_transactions',
+          label: 'حركات وسجلات المخزون',
+          handler: (docs) => {
             docs.forEach((serverDoc) => {
-              const idx = this.inventoryCategories.findIndex((c) => c.id === serverDoc.id);
+              const idx = this.inventoryTransactions.findIndex((tx) => tx.id === serverDoc.id);
               if (idx !== -1) {
-                this.inventoryCategories[idx] = { ...this.inventoryCategories[idx], ...serverDoc };
-              } else if (!serverDoc.is_deleted) {
-                this.inventoryCategories.push(serverDoc);
-              }
-            });
-          } else if (col === 'inventory_stock_locations') {
-            docs.forEach((serverDoc) => {
-              const idx = this.stockLocations.findIndex((l) => l.id === serverDoc.id);
-              if (idx !== -1) {
-                this.stockLocations[idx] = { ...this.stockLocations[idx], ...serverDoc };
-              } else if (!serverDoc.is_deleted) {
-                this.stockLocations.push(serverDoc);
-              }
-            });
-          } else if (col === 'official_requests') {
-            docs.forEach((serverDoc) => {
-              const idx = this.officialRequests.findIndex((r) => r.id === serverDoc.id);
-              if (idx !== -1) {
-                this.officialRequests[idx] = { ...this.officialRequests[idx], ...serverDoc };
+                this.inventoryTransactions[idx] = { ...this.inventoryTransactions[idx], ...serverDoc };
               } else {
-                this.officialRequests.push(serverDoc);
+                this.inventoryTransactions.push(serverDoc);
               }
             });
-          } else if (col === 'item_catalogs') {
-            docs.forEach((serverDoc) => {
-              const idx = this.itemCatalogs.findIndex((c) => c.id === serverDoc.id);
-              if (idx !== -1) {
-                this.itemCatalogs[idx] = { ...this.itemCatalogs[idx], ...serverDoc };
-              } else {
-                this.itemCatalogs.push(serverDoc);
-              }
-            });
-          } else if (col === 'organizational_units') {
-            docs.forEach((serverDoc) => {
-              const idx = this.orgUnits.findIndex((u) => u.id === serverDoc.id);
-              if (idx !== -1) {
-                this.orgUnits[idx] = { ...this.orgUnits[idx], ...serverDoc };
-              } else if (!serverDoc.is_deleted) {
-                this.orgUnits.push(serverDoc);
-              }
-            });
-          } else if (col === 'job_positions') {
-            docs.forEach((serverDoc) => {
-              const idx = this.jobPositions.findIndex((p) => p.id === serverDoc.id);
-              if (idx !== -1) {
-                this.jobPositions[idx] = { ...this.jobPositions[idx], ...serverDoc };
-              } else if (!serverDoc.is_deleted) {
-                this.jobPositions.push(serverDoc);
-              }
-            });
-          } else if (col === 'software_licenses') {
+          },
+        },
+        {
+          name: 'software_licenses',
+          label: 'تراخيص البرمجيات',
+          handler: (docs) => {
             docs.forEach((serverDoc) => {
               const idx = this.softwareLicenses.findIndex((s) => s.id === serverDoc.id);
               if (idx !== -1) {
@@ -2402,28 +2485,192 @@ export class LocalDatabase {
                 this.softwareLicenses.push(serverDoc);
               }
             });
+          },
+        },
+        {
+          name: 'audit_logs',
+          label: 'سجلات التدقيق والعمليات',
+          handler: (docs) => {
+            docs.forEach((serverDoc) => {
+              const idx = this.auditLogs.findIndex((l) => l.id === serverDoc.id);
+              if (idx !== -1) {
+                this.auditLogs[idx] = { ...this.auditLogs[idx], ...serverDoc };
+              } else {
+                this.auditLogs.push(serverDoc);
+              }
+            });
+          },
+        },
+        {
+          name: 'in_app_notifications',
+          label: 'التنبيهات والإشعارات',
+          handler: (docs) => {
+            docs.forEach((serverDoc) => {
+              const idx = this.notifications.findIndex((n) => n.id === serverDoc.id);
+              if (idx !== -1) {
+                this.notifications[idx] = { ...this.notifications[idx], ...serverDoc };
+              } else {
+                this.notifications.push(serverDoc);
+              }
+            });
+          },
+        },
+      ];
+
+      const restEndpoint = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents:runQuery?key=${firebaseConfig.apiKey}`;
+
+      const decodeFirestoreVal = (val: any): any => {
+        if (!val) return null;
+        if ('stringValue' in val) return val.stringValue;
+        if ('integerValue' in val) return Number(val.integerValue);
+        if ('doubleValue' in val) return Number(val.doubleValue);
+        if ('booleanValue' in val) return val.booleanValue;
+        if ('nullValue' in val) return null;
+        if ('timestampValue' in val) return val.timestampValue;
+        if ('arrayValue' in val) return (val.arrayValue.values || []).map(decodeFirestoreVal);
+        if ('mapValue' in val) {
+          const res: Record<string, any> = {};
+          for (const [k, v] of Object.entries(val.mapValue.fields || {})) {
+            res[k] = decodeFirestoreVal(v);
           }
-        } catch (colErr) {
-          console.warn(`Could not pull collection ${col}:`, colErr);
+          return res;
+        }
+        return val;
+      };
+
+      const decodeDoc = (docData: any): any => {
+        const id = docData.name.split('/').pop();
+        const res: Record<string, any> = { id };
+        if (docData.fields) {
+          for (const [k, v] of Object.entries(docData.fields)) {
+            res[k] = decodeFirestoreVal(v);
+          }
+        }
+        return res;
+      };
+
+      const fetchCollectionDocs = async (item: (typeof collectionsToPull)[0]) => {
+        try {
+          let docs: any[] = [];
+
+          // Primary Strategy: Ultra-fast Firestore REST Query (100% CORS-friendly, zero SDK hanging)
+          try {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 10000);
+            const response = await fetch(restEndpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                structuredQuery: {
+                  from: [{ collectionId: item.name }],
+                },
+              }),
+              signal: controller.signal,
+            });
+            clearTimeout(timeoutId);
+
+            if (response.ok) {
+              const data = await response.json();
+              if (Array.isArray(data)) {
+                docs = data
+                  .filter((d: any) => d.document && !d.document.name.split('/').pop().startsWith('_schema_init'))
+                  .map((d: any) => decodeDoc(d.document));
+              }
+            } else {
+              console.warn(`[Sync REST] non-200 for ${item.name}:`, response.status);
+            }
+          } catch (restErr) {
+            console.warn(`[Sync REST] fallback to SDK for ${item.name}:`, restErr);
+          }
+
+          // Secondary Fallback: Firebase SDK getDocsFromServer / getDocs
+          if (docs.length === 0) {
+            try {
+              const colRef = collection(firestoreDb, item.name);
+              const timeoutPromise = new Promise<never>((_, reject) =>
+                setTimeout(() => reject(new Error('مهلة الاستجابة انتهت (8s)')), 8000)
+              );
+              let snap: any;
+              try {
+                snap = await Promise.race([getDocsFromServer(colRef), timeoutPromise]);
+              } catch {
+                snap = await getDocs(colRef);
+              }
+              if (snap && !snap.empty) {
+                snap.forEach((d: any) => {
+                  if (!d.id.startsWith('_schema_init')) {
+                    docs.push({ ...d.data(), id: d.id });
+                  }
+                });
+              }
+            } catch (sdkErr: any) {
+              console.warn(`[Sync SDK] error for ${item.name}:`, sdkErr);
+            }
+          }
+
+          if (docs.length > 0) {
+            item.handler(docs);
+            details[item.label] = docs.length;
+            pulledCount += docs.length;
+            console.log(`[Sync] Successfully pulled ${docs.length} docs from ${item.name} (${item.label})`);
+          }
+        } catch (colErr: any) {
+          console.warn(`[Sync] Could not pull collection ${item.name}:`, colErr);
+          errors.push(`${item.label}: ${colErr.message || 'فشل الجلب'}`);
+        }
+      };
+
+      // Execute all collections concurrently for instant sub-second synchronization
+      await Promise.allSettled(collectionsToPull.map((item) => fetchCollectionDocs(item)));
+
+      // Re-hydrate currentUser profile if updated from server
+      if (this.currentUser) {
+        const refreshedUser =
+          this.users.find((u) => u.id === this.currentUser!.id) ||
+          this.users.find((u) => u.role === 'system_admin') ||
+          this.users[0];
+        if (refreshedUser) {
+          const emp = this.employees.find(
+            (e) => e.id === (refreshedUser.employee_id || this.currentUser!.employee_id)
+          );
+          this.currentUser = { ...refreshedUser, employee: emp || this.currentUser.employee };
         }
       }
 
       this.metadata.last_sync_at = new Date().toISOString();
       this.saveToStorage();
       this.notify();
-      return { success: true, pulled: pulledCount };
+      return {
+        success: pulledCount > 0,
+        pulled: pulledCount,
+        details,
+        errors: errors.length > 0 ? errors : undefined,
+        error:
+          pulledCount === 0
+            ? errors.length > 0
+              ? errors.join(', ')
+              : 'لم يتم العثور على سجلات في السيرفر السحابي'
+            : undefined,
+      };
     } catch (err: any) {
       console.warn('Server to phone sync error:', err);
-      return { success: false, pulled: pulledCount, error: err.message };
+      return { success: false, pulled: pulledCount, details, error: err.message };
     }
   }
 
   /**
    * Sync Cycle triggered from Top Navbar or Sync Dashboard:
-   * 1. Push (Two-Way): Only pushes Assets and Employees (and linked Users) created/modified by active user.
-   * 2. Pull (Server -> Phone): Downloads all collections from server to update phone data.
+   * 1. Push (Two-Way): Pushes pending mutations created/modified by active user to server.
+   * 2. Pull (Server -> Phone): Downloads all collections from server to update local database.
    */
-  public async syncNow(): Promise<{ success: boolean; pushed: number; pulled: number; conflicts: number; error?: string }> {
+  public async syncNow(): Promise<{
+    success: boolean;
+    pushed: number;
+    pulled: number;
+    conflicts: number;
+    details?: Record<string, number>;
+    error?: string;
+  }> {
     if (!this.isOnline()) {
       return {
         success: false,
@@ -2436,11 +2683,7 @@ export class LocalDatabase {
 
     // 1. Isolate to current user's queue only
     const userQueue = this.getSyncQueue();
-    // Only Assets, Employees, and Users sync upward (Two-way).
-    const allowedTwoWayEntities = ['assets', 'employees', 'users'];
-    const pendingItems = userQueue.filter(
-      (q) => q.status === 'pending' && allowedTwoWayEntities.includes(q.entity_type)
-    );
+    const pendingItems = userQueue.filter((q) => q.status === 'pending');
 
     pendingItems.forEach((item) => {
       item.status = 'syncing';
@@ -2489,7 +2732,14 @@ export class LocalDatabase {
     this.saveToStorage();
     this.notify();
 
-    return { success: true, pushed, pulled: pullResult.pulled, conflicts };
+    return {
+      success: pullResult.success || pushed > 0,
+      pushed,
+      pulled: pullResult.pulled,
+      conflicts,
+      details: pullResult.details,
+      error: pullResult.error,
+    };
   }
 
   private bumpLocalVersion(entityType: string, entityId: string) {

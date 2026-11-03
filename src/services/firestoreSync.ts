@@ -265,6 +265,41 @@ export async function syncUserDataToFirestore(): Promise<UserDataSyncResult> {
 // Backward compatibility alias for callers expecting the old export name
 export const migrateAllToFirestore = syncUserDataToFirestore;
 
+export interface ServerDataPullResult {
+  success: boolean;
+  totalDocuments: number;
+  totalCollections: number;
+  details: Record<string, number>;
+  userRole: string;
+  userRoleLabel: string;
+  userName: string;
+  errors?: string[];
+  error?: string;
+}
+
+/**
+ * Downloads and synchronizes all collections from Cloud Firestore into local memory & localStorage.
+ */
+export async function pullServerDataToLocal(): Promise<ServerDataPullResult> {
+  const currentUser = localDb.getCurrentUser();
+  const role = currentUser?.role || 'system_admin';
+  const userName = currentUser?.employee?.full_name || 'المستخدم الحالي';
+  const userRoleLabel = ROLE_LABELS[role] || role;
+
+  const pullRes = await localDb.syncFromServerToPhone();
+  return {
+    success: pullRes.success,
+    totalDocuments: pullRes.pulled,
+    totalCollections: Object.keys(pullRes.details || {}).length,
+    details: pullRes.details || {},
+    userRole: role,
+    userRoleLabel,
+    userName,
+    errors: pullRes.errors,
+    error: pullRes.error,
+  };
+}
+
 /**
  * Pushes individual entity mutation to Firestore
  */

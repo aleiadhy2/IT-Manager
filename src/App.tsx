@@ -78,14 +78,19 @@ export default function App() {
     setIsSyncing(true);
     try {
       const result = await db.syncNow();
-      if (result.conflicts > 0) {
+      if (!result.success && result.error) {
         setSyncToast({
-          message: `تم رفع ${result.pushed} عملية واكتشاف ${result.conflicts} تعارض بحاجة إلى فض يدوي`,
+          message: `خطأ في المزامنة: ${result.error}`,
+          type: 'warn',
+        });
+      } else if (result.conflicts > 0) {
+        setSyncToast({
+          message: `تم رفع ${result.pushed} عملية وسحب ${result.pulled} سجل مع وجود ${result.conflicts} تعارض بحاجة إلى فض يدوي`,
           type: 'warn',
         });
       } else {
         setSyncToast({
-          message: `تمت مزامنة ${result.pushed} عملية بنجاح مع الخادم السحابي!`,
+          message: `تمت المزامنة بنجاح! تم رفع ${result.pushed} عملية وسحب وتحديث ${result.pulled} سجل من السيرفر.`,
           type: 'success',
         });
       }
