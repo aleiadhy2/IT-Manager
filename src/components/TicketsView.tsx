@@ -2457,6 +2457,21 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
         inventoryItems={inventoryItems}
         highlightLines={printHighlightLines.length > 0 ? printHighlightLines : undefined}
       />
+
+      {/* FLOATING ACTION BUTTON (FAB) - للبلاغات (مرفوع لمنع التداخل) */}
+      <div className="fixed bottom-24 sm:bottom-28 left-6 sm:left-10 z-40">
+        <button
+          type="button"
+          onClick={() => setShowCreateModal(true)}
+          className="flex items-center gap-2 px-4 py-3.5 rounded-full bg-gradient-to-r from-[#4A90D9] to-blue-600 text-white font-bold text-xs sm:text-sm shadow-xl shadow-[#4A90D9]/35 hover:shadow-[#4A90D9]/50 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer border border-white/40 backdrop-blur-md group"
+          title="تقديم بلاغ صيانة جديد"
+        >
+          <div className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center group-hover:rotate-90 transition-transform duration-200">
+            <Plus className="w-4 h-4 text-white" />
+          </div>
+          <span className="font-bold">تقديم بلاغ جديد</span>
+        </button>
+      </div>
     </div>
   );
 };

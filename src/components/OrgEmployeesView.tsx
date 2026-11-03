@@ -206,11 +206,14 @@ export const OrgEmployeesView: React.FC = () => {
       alert('عذراً، صلاحية حذف الموظفين مقتصرة على مدير النظام فقط');
       return;
     }
-    if (confirm(`هل أنت متأكد من رغبتك في حذف الموظف "${editingEmployee.full_name}" وحسابه نهائياً؟`)) {
+    if (confirm(`تأكيد حذف الموظف:\nهل أنت متأكد من رغبتك في حذف الموظف "${editingEmployee.full_name}" وحسابه المرتبط؟\n(ملاحظة: عملية الحذف ناعمة Soft Delete ويمكن استرجاع البيانات لاحقاً)`)) {
       try {
-        db.deleteEmployee(editingEmployee.id);
-        setShowAddEmpModal(false);
-        setEditingEmployee(null);
+        const ok = db.deleteEmployee(editingEmployee.id);
+        if (ok) {
+          alert(`تم حذف الموظف "${editingEmployee.full_name}" وحسابه المرتبط بنجاح (Soft Delete).`);
+          setShowAddEmpModal(false);
+          setEditingEmployee(null);
+        }
       } catch (err: any) {
         alert(err.message || 'حدث خطأ أثناء حذف الموظف');
       }
@@ -249,27 +252,27 @@ export const OrgEmployeesView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => {
-              setEditingEmployee(null);
-              setEmpName('');
-              setEmpPhone('');
-              setEmpCode('');
-              setEmpUnitId(orgUnits[0]?.id || '');
-              setEmpJobId(jobPositions[0]?.id || '');
-              setEmpRole('specialist_employee');
-              setCanCreateAssets(false);
-              setCanEditExistingAssets(false);
-              setAllowAppLogin(true);
-              setEmpModalTab('details');
-              setShowAddEmpModal(true);
-            }}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#4A90D9] hover:bg-[#3b7dc1] text-white text-xs sm:text-sm font-bold shadow-md shadow-[#4A90D9]/20 transition-all active:scale-95 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>إضافة موظف جديد</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {currentUser?.role === 'system_admin' && (
+            <button
+              onClick={() => {
+                if (confirm('هل تريد البحث عن كافة سجلات الموظفين المكررة وحذفها نهائياً (Hard Delete) إن لم تكن مرتبطة بأي تذكرة صيانة؟')) {
+                  const res = db.hardDeleteUnlinkedDuplicateEmployees();
+                  alert(
+                    `نتيجة التنظيف والحذف النهائي:\n` +
+                    `- تم حذف ${res.removedEmployeesCount} سجل موظف مكرر نهائياً.\n` +
+                    `- تم حذف ${res.removedUsersCount} حساب مستخدم مكرر نهائياً.\n\n` +
+                    (res.details.length > 0 ? res.details.join('\n') : 'لا توجد سجلات مكررة غير مرتبطة بتذاكر.')
+                  );
+                }
+              }}
+              className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-all active:scale-95 cursor-pointer"
+              title="البحث عن الموظفين المكررين وحذف السجلات غير المرتبطة بتذاكر حذفاً نهائياً"
+            >
+              <Trash2 className="w-4 h-4 text-rose-600" />
+              <span>حذف المكررين غير المرتبطين بتذاكر</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -413,12 +416,14 @@ export const OrgEmployeesView: React.FC = () => {
                         {currentUser?.role === 'system_admin' && (
                           <button
                             onClick={() => {
-                              setEditingEmployee(emp);
-                              if (confirm(`هل أنت متأكد من رغبتك في حذف الموظف "${emp.full_name}"؟`)) {
+                              if (confirm(`تأكيد حذف الموظف:\nهل أنت متأكد من رغبتك في حذف الموظف "${emp.full_name}" وحسابه المرتبط؟\n(ملاحظة: عملية الحذف ناعمة Soft Delete ويمكن استرجاع البيانات لاحقاً)`)) {
                                 try {
-                                  db.deleteEmployee(emp.id);
+                                  const ok = db.deleteEmployee(emp.id);
+                                  if (ok) {
+                                    alert(`تم حذف الموظف "${emp.full_name}" وحسابه المرتبط بنجاح (Soft Delete).`);
+                                  }
                                 } catch (err: any) {
-                                  alert(err.message || 'خطأ أثناء الحذف');
+                                  alert(err.message || 'حدث خطأ أثناء عملية حذف الموظف');
                                 }
                               }
                             }}
@@ -444,6 +449,33 @@ export const OrgEmployeesView: React.FC = () => {
             <p className="text-xs text-[#4A4A5A]">جرب تغيير كلمة البحث أو إضافة موظف جديد.</p>
           </div>
         )}
+      </div>
+
+      {/* FLOATING ACTION BUTTON (FAB) - أسفل الصفحة (مرفوع لمنع التداخل) */}
+      <div className="fixed bottom-24 sm:bottom-28 left-6 sm:left-10 z-40">
+        <button
+          onClick={() => {
+            setEditingEmployee(null);
+            setEmpName('');
+            setEmpPhone('');
+            setEmpCode('');
+            setEmpUnitId(orgUnits[0]?.id || '');
+            setEmpJobId(jobPositions[0]?.id || '');
+            setEmpRole('specialist_employee');
+            setCanCreateAssets(false);
+            setCanEditExistingAssets(false);
+            setAllowAppLogin(true);
+            setEmpModalTab('details');
+            setShowAddEmpModal(true);
+          }}
+          className="flex items-center gap-2 px-4 py-3.5 rounded-full bg-gradient-to-r from-[#4A90D9] to-blue-600 text-white font-bold text-xs sm:text-sm shadow-xl shadow-[#4A90D9]/35 hover:shadow-[#4A90D9]/50 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer border border-white/40 backdrop-blur-md group"
+          title="إضافة موظف جديد"
+        >
+          <div className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center group-hover:rotate-90 transition-transform duration-200">
+            <Plus className="w-4 h-4 text-white" />
+          </div>
+          <span className="hidden sm:inline">إضافة موظف جديد</span>
+        </button>
       </div>
 
       {/* ONE-TIME SETUP CODE DISPLAY MODAL */}

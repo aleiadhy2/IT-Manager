@@ -165,10 +165,6 @@ export const OfficialRequestsView: React.FC = () => {
       {/* Header */}
       <div className="glass-card-t2 rounded-3xl p-6 sm:p-7 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border border-white/80 shadow-sm">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-100 text-purple-800 border border-purple-200 text-xs font-bold mb-2">
-            <FileText className="w-3.5 h-3.5 text-purple-700" />
-            <span>إدارة الطلبات الرسمية (Official Requests Management)</span>
-          </div>
           <h2 className="text-xl sm:text-2xl font-extrabold text-[#1A1A2E] tracking-tight">
             سجل ومتابعة الطلبات الرسمية وإدارتها
           </h2>
@@ -176,18 +172,6 @@ export const OfficialRequestsView: React.FC = () => {
             إضافة وتعديل الطلبات الرسمية، متابعة الحالات (اعتماد، ارجاع، مؤجل)، وتفاصيل العناصر الفرعية بدقة
           </p>
         </div>
-
-        <button
-          onClick={() => {
-            setEditingRequest(null);
-            resetForm();
-            setShowModal(true);
-          }}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-purple-500/20 transition-all active:scale-95 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>إضافة طلب رسمي جديد</span>
-        </button>
       </div>
 
       {/* Filters Bar */}
@@ -577,6 +561,32 @@ export const OfficialRequestsView: React.FC = () => {
           </form>
         </div>
       )}
+
+      {/* FLOATING ACTION BUTTON (FAB) - للطلبات الرسمية (مرفوع لمنع التداخل) */}
+      <div className="fixed bottom-24 sm:bottom-28 left-6 sm:left-10 z-40">
+        <button
+          type="button"
+          onClick={() => {
+            setEditingRequest(null);
+            setReqNumber(`REQ-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`);
+            setReqDate(new Date().toISOString().split('T')[0]);
+            setSubmittedToId(employees[0]?.id || '');
+            setReqType('قطع غيار');
+            setReqStatus('تم التقديم');
+            setStatusNotes('');
+            setGeneralNotes('');
+            setLines([{ id: '1', item_description: '', quantity: 1, notes: '' }]);
+            setShowModal(true);
+          }}
+          className="flex items-center gap-2 px-4 py-3.5 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-bold text-xs sm:text-sm shadow-xl shadow-purple-600/35 hover:shadow-purple-600/50 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer border border-white/40 backdrop-blur-md group"
+          title="تقديم طلب رسمي جديد"
+        >
+          <div className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center group-hover:rotate-90 transition-transform duration-200">
+            <Plus className="w-4 h-4 text-white" />
+          </div>
+          <span className="font-bold">تقديم طلب رسمي</span>
+        </button>
+      </div>
     </div>
   );
 };

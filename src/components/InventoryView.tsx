@@ -60,6 +60,7 @@ export const InventoryView: React.FC = () => {
   const [showAddItemModal, setShowAddItemModal] = useState(false);
   const [showTxModal, setShowTxModal] = useState(false);
   const [showSupplyInvoiceModal, setShowSupplyInvoiceModal] = useState(false);
+  const [isFabOpen, setIsFabOpen] = useState(false);
   const [revealedLicenseKey, setRevealedLicenseKey] = useState<string | null>(null);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
   const [selectedHistoryItem, setSelectedHistoryItem] = useState<(InventoryItem & { balance?: { onHand: number; reserved: number }; category?: any }) | null>(null);
@@ -376,38 +377,6 @@ export const InventoryView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => {
-              resetInvoiceForm();
-              setShowSupplyInvoiceModal(true);
-            }}
-            className="flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md shadow-emerald-500/20 transition-all cursor-pointer"
-          >
-            <DollarSign className="w-4 h-4" />
-            <span>عملية توريد مخزني (فاتورة شراء)</span>
-          </button>
-          <button
-            onClick={() => setShowTxModal(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl glass-button-t4 text-xs font-bold text-[#1A1A2E]"
-          >
-            <ArrowDownLeft className="w-4 h-4 text-[#4A90D9]" />
-            <span>قيد حركة مخزنية</span>
-          </button>
-          <button
-            onClick={() => {
-              setEditingItem(null);
-              setNewItemName('');
-              setNewItemSku('');
-              setNewItemManufacturer('');
-              setShowAddItemModal(true);
-            }}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#4A90D9] hover:bg-[#3b7dc1] text-white text-xs sm:text-sm font-bold shadow-md shadow-[#4A90D9]/20 transition-all active:scale-95 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>إضافة صنف جديد</span>
-          </button>
-        </div>
       </div>
 
       {/* Main Tabs */}
@@ -1791,6 +1760,89 @@ export const InventoryView: React.FC = () => {
           </div>
         );
       })()}
+
+      {/* FLOATING SPEED-DIAL ACTION BUTTON (FAB) - للمخزون */}
+      {isFabOpen && (
+        <div
+          className="fixed inset-0 bg-black/20 backdrop-blur-xs z-30 transition-opacity"
+          onClick={() => setIsFabOpen(false)}
+        />
+      )}
+
+      <div className="fixed bottom-24 sm:bottom-28 left-6 sm:left-10 z-40 flex flex-col items-start gap-3">
+        {/* Speed Dial Sub-Buttons (تظهر عند فتح الزر الرئيسي - 3 أزرار بألوان مختلفة وتنسيق متناسق) */}
+        {isFabOpen && (
+          <div className="flex flex-col items-start gap-2.5 mb-1 animate-in fade-in slide-in-from-bottom-5 duration-200">
+            {/* 1. فاتورة شراء (Emerald Green) */}
+            <button
+              type="button"
+              onClick={() => {
+                resetInvoiceForm();
+                setShowSupplyInvoiceModal(true);
+                setIsFabOpen(false);
+              }}
+              className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm shadow-lg shadow-emerald-600/35 border border-emerald-400/40 hover:scale-105 active:scale-95 transition-all duration-150 cursor-pointer group"
+            >
+              <div className="w-7 h-7 rounded-xl bg-white/20 flex items-center justify-center">
+                <FileText className="w-4 h-4 text-white" />
+              </div>
+              <span>فاتورة شراء</span>
+            </button>
+
+            {/* 2. قيد مخزني (Amber Orange) */}
+            <button
+              type="button"
+              onClick={() => {
+                setShowTxModal(true);
+                setIsFabOpen(false);
+              }}
+              className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs sm:text-sm shadow-lg shadow-amber-500/35 border border-amber-300/40 hover:scale-105 active:scale-95 transition-all duration-150 cursor-pointer group"
+            >
+              <div className="w-7 h-7 rounded-xl bg-white/20 flex items-center justify-center">
+                <ArrowDownLeft className="w-4 h-4 text-white" />
+              </div>
+              <span>قيد مخزني</span>
+            </button>
+
+            {/* 3. إضافة صنف جديد (Royal Blue) */}
+            <button
+              type="button"
+              onClick={() => {
+                setEditingItem(null);
+                setShowAddItemModal(true);
+                setIsFabOpen(false);
+              }}
+              className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-lg shadow-blue-600/35 border border-blue-400/40 hover:scale-105 active:scale-95 transition-all duration-150 cursor-pointer group"
+            >
+              <div className="w-7 h-7 rounded-xl bg-white/20 flex items-center justify-center">
+                <Package className="w-4 h-4 text-white" />
+              </div>
+              <span>إضافة صنف جديد</span>
+            </button>
+          </div>
+        )}
+
+        {/* Main Toggle FAB Button */}
+        <button
+          type="button"
+          onClick={() => setIsFabOpen(!isFabOpen)}
+          className={`flex items-center gap-2.5 px-4 py-3.5 rounded-full text-white font-bold text-xs sm:text-sm shadow-xl transition-all duration-200 cursor-pointer border border-white/40 backdrop-blur-md hover:scale-105 active:scale-95 ${
+            isFabOpen
+              ? 'bg-rose-600 shadow-rose-600/40'
+              : 'bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 shadow-blue-600/40'
+          }`}
+          title="عمليات المخزون والعمليات السريعة"
+        >
+          <div
+            className={`w-6 h-6 rounded-full bg-white/20 flex items-center justify-center transition-transform duration-300 ${
+              isFabOpen ? 'rotate-135' : ''
+            }`}
+          >
+            <Plus className="w-4 h-4 text-white" />
+          </div>
+          <span className="font-extrabold">{isFabOpen ? 'إغلاق' : 'عمليات المخزون'}</span>
+        </button>
+      </div>
     </div>
   );
 };

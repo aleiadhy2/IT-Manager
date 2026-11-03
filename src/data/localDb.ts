@@ -294,6 +294,9 @@ export class LocalDatabase {
       const initialUser = this.users.find((u) => !u.is_deleted) || defaultAdminUser;
       const initialEmp = this.employees.find((e) => e.id === initialUser.employee_id) || defaultAdminEmp;
       this.currentUser = { ...initialUser, employee: initialEmp };
+
+      // Automatically purge unlinked duplicate employee records on database initialization
+      this.hardDeleteUnlinkedDuplicateEmployees();
     } catch (e) {
       console.error('Error loading local storage database', e);
     }
@@ -621,14 +624,37 @@ export class LocalDatabase {
 
   // --- Employees ---
   public getEmployees(): (Employee & { unit?: OrganizationalUnit; position?: JobPosition; user?: User })[] {
-    return this.employees
-      .filter((e) => !e.is_deleted)
-      .map((e) => ({
-        ...e,
-        unit: this.orgUnits.find((u) => u.id === e.organizational_unit_id),
-        position: this.jobPositions.find((p) => p.id === e.job_position_id),
-        user: this.users.find((u) => u.employee_id === e.id),
-      }));
+    const activeEmps = this.employees.filter((e) => !e.is_deleted);
+    const uniqueMap = new Map<string, Employee>();
+
+    activeEmps.forEach((e) => {
+      const cleanPhone = e.phone_number?.trim();
+      const cleanCode = e.employee_code?.trim().toUpperCase();
+      const cleanName = e.full_name?.trim();
+
+      let key = e.id;
+      if (cleanPhone && cleanPhone !== '+966500000000' && cleanPhone !== '+96650000000') {
+        key = `phone_${cleanPhone}`;
+      } else if (cleanCode) {
+        key = `code_${cleanCode}`;
+      } else if (cleanName) {
+        key = `name_${cleanName}`;
+      }
+
+      const existing = uniqueMap.get(key);
+      if (!existing || (e.updated_at || 0) > (existing.updated_at || 0)) {
+        uniqueMap.set(key, e);
+      }
+    });
+
+    const deduplicated = Array.from(uniqueMap.values());
+
+    return deduplicated.map((e) => ({
+      ...e,
+      unit: this.orgUnits.find((u) => u.id === e.organizational_unit_id && !u.is_deleted),
+      position: this.jobPositions.find((p) => p.id === e.job_position_id && !p.is_deleted),
+      user: this.users.find((u) => (u.employee_id === e.id || u.id === e.id) && !u.is_deleted),
+    }));
   }
 
   public saveEmployee(
@@ -636,26 +662,48 @@ export class LocalDatabase {
     assignedRole: UserRole = 'specialist_employee',
     permissions?: { can_create_assets?: boolean; can_edit_existing_assets?: boolean; allow_app_login?: boolean }
   ): { employee: Employee; user: User; setupCode: string } {
-    const isNew = !emp.id;
+    const now = Date.now();
+    const setupCode = Math.floor(1000 + Math.random() * 9000).toString(); // 4 digits OTP setup code
+    const allowLogin = permissions?.allow_app_login ?? (emp.allow_app_login ?? true);
+
+    // Prevent duplicate records: check if an existing active employee matches code, phone, or name
+    let targetEmpId = emp.id;
+    if (!targetEmpId) {
+      const cleanPhone = emp.phone_number?.trim();
+      const cleanCode = emp.employee_code?.trim().toUpperCase();
+      const cleanName = emp.full_name?.trim();
+
+      const existingDuplicate = this.employees.find(
+        (e) =>
+          !e.is_deleted &&
+          ((cleanPhone && e.phone_number?.trim() === cleanPhone && cleanPhone !== '+966500000000') ||
+            (cleanCode && e.employee_code?.trim().toUpperCase() === cleanCode) ||
+            (cleanName && e.full_name?.trim() === cleanName))
+      );
+
+      if (existingDuplicate) {
+        targetEmpId = existingDuplicate.id;
+      }
+    }
+
+    const isNew = !targetEmpId;
     if (!isNew) {
       // Modifying existing employees is strictly ONLINE
       this.assertOnline('تعديل بيانات الموظف');
     }
-    const now = Date.now();
+
     let savedEmp: Employee;
     let savedUser: User;
-    const setupCode = Math.floor(1000 + Math.random() * 9000).toString(); // 4 digits OTP setup code
-    const allowLogin = permissions?.allow_app_login ?? (emp.allow_app_login ?? true);
+    const finalEmpId = targetEmpId || generateUUID();
 
     if (isNew) {
-      const empId = generateUUID();
       savedEmp = {
-        id: empId,
+        id: finalEmpId,
         full_name: emp.full_name || '',
         phone_number: emp.phone_number || '',
         employee_code: emp.employee_code || `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
-        organizational_unit_id: emp.organizational_unit_id || this.orgUnits[0]?.id || 'ou-001',
-        job_position_id: emp.job_position_id || this.jobPositions[0]?.id || 'jp-003',
+        organizational_unit_id: emp.organizational_unit_id || this.orgUnits[0]?.id || '',
+        job_position_id: emp.job_position_id || this.jobPositions[0]?.id || '',
         notes: emp.notes || null,
         allow_app_login: allowLogin,
         is_active: emp.is_active ?? true,
@@ -668,8 +716,8 @@ export class LocalDatabase {
 
       // Automated User provisioning with OTP and first login requirement
       savedUser = {
-        id: empId,
-        employee_id: empId,
+        id: finalEmpId,
+        employee_id: finalEmpId,
         role: assignedRole,
         can_create_assets: permissions?.can_create_assets ?? false,
         can_edit_existing_assets: permissions?.can_edit_existing_assets ?? false,
@@ -695,20 +743,21 @@ export class LocalDatabase {
       this.enqueueSync('employees', savedEmp.id, 'create', savedEmp, 0);
       this.enqueueSync('users', savedUser.id, 'create', savedUser, 0);
     } else {
-      const idx = this.employees.findIndex((e) => e.id === emp.id);
-      if (idx === -1) throw new Error('Employee not found');
+      const idx = this.employees.findIndex((e) => e.id === finalEmpId);
+      if (idx === -1) throw new Error('الموظف غير موجود بالنظام');
       const old = this.employees[idx];
       const updatedAllowLogin = permissions?.allow_app_login !== undefined
         ? permissions.allow_app_login
         : (emp.allow_app_login !== undefined ? emp.allow_app_login : (old.allow_app_login ?? true));
 
-      savedEmp = { ...old, ...emp, allow_app_login: updatedAllowLogin, updated_at: now };
+      savedEmp = { ...old, ...emp, id: old.id, allow_app_login: updatedAllowLogin, updated_at: now, is_deleted: false };
       this.employees[idx] = savedEmp;
 
-      const userIdx = this.users.findIndex((u) => u.employee_id === emp.id);
+      const userIdx = this.users.findIndex((u) => u.employee_id === finalEmpId || u.id === finalEmpId);
       if (userIdx !== -1) {
         this.users[userIdx].role = assignedRole;
         this.users[userIdx].allow_app_login = updatedAllowLogin;
+        this.users[userIdx].is_deleted = false;
         if (permissions !== undefined) {
           this.users[userIdx].can_create_assets = permissions.can_create_assets ?? false;
           this.users[userIdx].can_edit_existing_assets = permissions.can_edit_existing_assets ?? false;
@@ -723,8 +772,8 @@ export class LocalDatabase {
         savedUser = this.users[userIdx];
       } else {
         savedUser = {
-          id: emp.id!,
-          employee_id: emp.id!,
+          id: finalEmpId,
+          employee_id: finalEmpId,
           role: assignedRole,
           can_create_assets: permissions?.can_create_assets ?? false,
           can_edit_existing_assets: permissions?.can_edit_existing_assets ?? false,
@@ -746,7 +795,7 @@ export class LocalDatabase {
       }
 
       // If the modified employee is the current logged-in user, keep currentUser state synced
-      if (this.currentUser && (this.currentUser.employee_id === emp.id || this.currentUser.id === savedUser.id)) {
+      if (this.currentUser && (this.currentUser.employee_id === finalEmpId || this.currentUser.id === savedUser.id)) {
         this.currentUser = { ...this.currentUser, ...savedUser, employee: savedEmp };
       }
 
@@ -760,7 +809,7 @@ export class LocalDatabase {
 
   public resetEmployeePin(id: string): string {
     this.assertOnline('إعادة تعيين رمز الدخول للموظف');
-    const user = this.users.find((u) => u.employee_id === id);
+    const user = this.users.find((u) => u.employee_id === id || u.id === id);
     if (!user) throw new Error('مستخدم غير موجود');
     const newPin = Math.floor(1000 + Math.random() * 9000).toString();
     user.otp_code = newPin;
@@ -777,18 +826,152 @@ export class LocalDatabase {
 
   public deleteEmployee(id: string): boolean {
     this.assertOnline('حذف الموظف');
-    const idx = this.employees.findIndex((e) => e.id === id);
-    if (idx === -1) return false;
-    const old = this.employees[idx];
-    this.employees[idx] = { ...old, is_deleted: true, updated_at: Date.now() };
-    const userIdx = this.users.findIndex((u) => u.employee_id === id);
-    if (userIdx !== -1) {
-      this.users[userIdx].is_deleted = true;
-    }
-    this.logAudit('DELETE', 'employees', id, old, { is_deleted: true });
-    this.enqueueSync('employees', id, 'soft_delete', { id }, old.server_version);
+    const primaryEmp = this.employees.find((e) => e.id === id);
+    if (!primaryEmp) return false;
+
+    const targetPhone = primaryEmp.phone_number?.trim();
+    const targetCode = primaryEmp.employee_code?.trim().toUpperCase();
+    const targetName = primaryEmp.full_name?.trim();
+
+    // Soft delete all employee records matching id, phone, code, or name to eliminate duplicates
+    const empIdsToDelete = new Set<string>();
+    this.employees.forEach((e) => {
+      const isMatch =
+        e.id === id ||
+        (targetPhone && e.phone_number?.trim() === targetPhone && targetPhone !== '+966500000000') ||
+        (targetCode && e.employee_code?.trim().toUpperCase() === targetCode) ||
+        (targetName && e.full_name?.trim() === targetName);
+
+      if (isMatch) {
+        empIdsToDelete.add(e.id);
+        const old = { ...e };
+        e.is_deleted = true;
+        e.updated_at = Date.now();
+        this.logAudit('DELETE', 'employees', e.id, old, { is_deleted: true });
+        this.enqueueSync('employees', e.id, 'soft_delete', { id: e.id }, e.server_version);
+      }
+    });
+
+    // Soft delete all user accounts corresponding to these employee IDs
+    this.users.forEach((u) => {
+      if (empIdsToDelete.has(u.employee_id) || empIdsToDelete.has(u.id)) {
+        const oldUser = { ...u };
+        u.is_deleted = true;
+        u.updated_at = Date.now();
+        this.logAudit('DELETE', 'users', u.id, oldUser, { is_deleted: true });
+        this.enqueueSync('users', u.id, 'soft_delete', { id: u.id }, u.server_version);
+      }
+    });
+
+    this.saveToStorage();
     this.notify();
     return true;
+  }
+
+  /**
+   * Hard deletes any duplicate employee record matching by name that is NOT linked to ANY existing ticket (or asset).
+   * Permanently removes duplicate records from memory and local storage.
+   */
+  public hardDeleteUnlinkedDuplicateEmployees(): { removedEmployeesCount: number; removedUsersCount: number; details: string[] } {
+    // 1. Identify all employee IDs referenced in tickets, assets, or ticket histories
+    const linkedEmpIds = new Set<string>();
+
+    this.tickets.forEach((t) => {
+      if (t.requester_employee_id) linkedEmpIds.add(t.requester_employee_id);
+      if (t.assigned_technician_id) linkedEmpIds.add(t.assigned_technician_id);
+    });
+
+    this.assets.forEach((a) => {
+      if (a.assigned_employee_id) linkedEmpIds.add(a.assigned_employee_id);
+    });
+
+    this.ticketHistories.forEach((h) => {
+      if (h.actor_user_id) {
+        linkedEmpIds.add(h.actor_user_id);
+        const u = this.users.find((usr) => usr.id === h.actor_user_id);
+        if (u) linkedEmpIds.add(u.employee_id);
+      }
+    });
+
+    this.ticketPartRequests.forEach((pr) => {
+      if (pr.requested_by) {
+        linkedEmpIds.add(pr.requested_by);
+        const u = this.users.find((usr) => usr.id === pr.requested_by);
+        if (u) linkedEmpIds.add(u.employee_id);
+      }
+      if (pr.reviewed_by) {
+        linkedEmpIds.add(pr.reviewed_by);
+        const u = this.users.find((usr) => usr.id === pr.reviewed_by);
+        if (u) linkedEmpIds.add(u.employee_id);
+      }
+    });
+
+    // 2. Group employees by normalized full_name
+    const nameGroups = new Map<string, Employee[]>();
+    this.employees.forEach((emp) => {
+      const normName = emp.full_name?.trim().toLowerCase();
+      if (!normName) return;
+      if (!nameGroups.has(normName)) {
+        nameGroups.set(normName, []);
+      }
+      nameGroups.get(normName)!.push(emp);
+    });
+
+    const empIdsToHardDelete = new Set<string>();
+    const details: string[] = [];
+
+    // 3. For each name group with > 1 employees, keep 1 primary and mark unlinked duplicates for HARD DELETE
+    nameGroups.forEach((group) => {
+      if (group.length <= 1) return; // No duplicates for this name
+
+      // Sort group: linked employees first, active non-deleted first, then highest updated_at
+      group.sort((a, b) => {
+        const aLinked = linkedEmpIds.has(a.id);
+        const bLinked = linkedEmpIds.has(b.id);
+        if (aLinked !== bLinked) return aLinked ? -1 : 1;
+
+        const aActive = !a.is_deleted;
+        const bActive = !b.is_deleted;
+        if (aActive !== bActive) return aActive ? -1 : 1;
+
+        return (b.updated_at || 0) - (a.updated_at || 0);
+      });
+
+      // Keep primary record (group[0]). Inspect remaining duplicates:
+      for (let i = 1; i < group.length; i++) {
+        const candidate = group[i];
+        const isLinkedToTicket = linkedEmpIds.has(candidate.id);
+        if (!isLinkedToTicket) {
+          empIdsToHardDelete.add(candidate.id);
+          details.push(
+            `تم الحذف النهائي للموظف المكرر: "${candidate.full_name}" (الكود: ${candidate.employee_code}, المعرف: ${candidate.id}) - غير مرتبط بأي تذكرة`
+          );
+        }
+      }
+    });
+
+    if (empIdsToHardDelete.size === 0) {
+      return {
+        removedEmployeesCount: 0,
+        removedUsersCount: 0,
+        details: ['لم يتم العثور على أي سجلات موظفين مكررة غير مرتبطة بتذاكر.'],
+      };
+    }
+
+    // 4. Hard Delete permanently from this.employees
+    const oldEmpCount = this.employees.length;
+    this.employees = this.employees.filter((e) => !empIdsToHardDelete.has(e.id));
+    const removedEmployeesCount = oldEmpCount - this.employees.length;
+
+    // Hard Delete corresponding user accounts
+    const oldUsersCount = this.users.length;
+    this.users = this.users.filter((u) => !empIdsToHardDelete.has(u.employee_id) && !empIdsToHardDelete.has(u.id));
+    const removedUsersCount = oldUsersCount - this.users.length;
+
+    this.saveToStorage();
+    this.notify();
+
+    return { removedEmployeesCount, removedUsersCount, details };
   }
 
   // --- Dynamic Asset Types & Form Engine ---
@@ -2274,7 +2457,21 @@ export class LocalDatabase {
             );
             docs.forEach((serverDoc) => {
               if (pendingEmpIds.has(serverDoc.id)) return;
-              const idx = this.employees.findIndex((e) => e.id === serverDoc.id);
+              let idx = this.employees.findIndex((e) => e.id === serverDoc.id);
+
+              if (idx === -1) {
+                const sPhone = serverDoc.phone_number?.trim();
+                const sCode = serverDoc.employee_code?.trim().toUpperCase();
+                const sName = serverDoc.full_name?.trim();
+
+                idx = this.employees.findIndex(
+                  (e) =>
+                    (sPhone && e.phone_number?.trim() === sPhone && sPhone !== '+966500000000' && sPhone !== '+96650000000') ||
+                    (sCode && e.employee_code?.trim().toUpperCase() === sCode) ||
+                    (sName && e.full_name?.trim() === sName)
+                );
+              }
+
               if (idx !== -1) {
                 this.employees[idx] = { ...this.employees[idx], ...serverDoc };
               } else if (!serverDoc.is_deleted) {
@@ -2288,7 +2485,7 @@ export class LocalDatabase {
           label: 'حسابات المستخدمين',
           handler: (docs) => {
             docs.forEach((serverDoc) => {
-              const idx = this.users.findIndex((u) => u.id === serverDoc.id);
+              let idx = this.users.findIndex((u) => u.id === serverDoc.id || u.employee_id === serverDoc.employee_id);
               if (idx !== -1) {
                 this.users[idx] = { ...this.users[idx], ...serverDoc };
               } else if (!serverDoc.is_deleted) {
