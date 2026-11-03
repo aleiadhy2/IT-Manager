@@ -4,7 +4,7 @@
  */
 
 import { db as firestoreDb } from '../firebaseConfig';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, setDoc, collection, getDocs } from 'firebase/firestore';
 import {
   Asset,
   AssetFieldDefinition,
@@ -98,6 +98,50 @@ export class LocalDatabase {
   private metadata: Record<string, string> = {};
 
   private currentUser: (User & { employee?: Employee }) | null = null;
+  private forceOffline: boolean = false;
+
+  public setNetworkSimulatedOffline(offline: boolean): void {
+    this.forceOffline = offline;
+    this.notify();
+  }
+
+  public isSimulatedOffline(): boolean {
+    return this.forceOffline;
+  }
+
+  public isOnline(): boolean {
+    if (this.forceOffline) return false;
+    if (typeof navigator !== 'undefined' && 'onLine' in navigator) {
+      return navigator.onLine;
+    }
+    return true;
+  }
+
+  public checkOnlineStatus(operationNameAr?: string): boolean {
+    const isOnlineNow = this.isOnline();
+
+    if (!isOnlineNow) {
+      const message = `عفواً، لا يوجد اتصال بالإنترنت (Offline). عملية "${operationNameAr || 'تحديث البيانات'}" تتطلب وضع Online فقط ولا يمكن إجراؤها حالياً. العمليات المتاحة دون اتصال هي: إضافة أصول جديدة وإضافة موظفين جدد فقط.`;
+      if (typeof window !== 'undefined' && window.alert) {
+        window.alert(message);
+      }
+      return false;
+    }
+    return true;
+  }
+
+  public assertOnline(operationNameAr: string): void {
+    if (!this.checkOnlineStatus(operationNameAr)) {
+      throw new Error(
+        `عملية "${operationNameAr}" تتطلب اتصالاً بالإنترنت (وضع Online). العمليات المسموح بها دون اتصال هي: إضافة أصول جديدة وإضافة موظفين جدد فقط.`
+      );
+    }
+  }
+
+  public logout(): void {
+    this.currentUser = null;
+    this.notify();
+  }
 
   private constructor() {
     this.loadFromStorage();
@@ -195,6 +239,11 @@ export class LocalDatabase {
         id: 'usr-admin-system',
         employee_id: 'emp-admin-system',
         role: 'system_admin',
+        otp_code: '1234',
+        otp_used: true,
+        is_first_login: false,
+        password: 'admin',
+        allow_app_login: true,
         failed_attempts: 0,
         locked_until: null,
         must_change_pwd: false,
@@ -211,6 +260,7 @@ export class LocalDatabase {
         employee_code: 'ADMIN-01',
         organizational_unit_id: '',
         job_position_id: '',
+        allow_app_login: true,
         is_active: true,
         created_at: Date.now(),
         updated_at: Date.now(),
@@ -218,10 +268,25 @@ export class LocalDatabase {
         is_deleted: false,
       };
 
-      // Clean any legacy placeholder phone numbers in stored employees
+      // Ensure all employees and users have valid login flags and OTP defaults
       this.employees.forEach((e) => {
         if (e.phone_number === '+966500000000') {
           e.phone_number = '';
+        }
+        if (e.allow_app_login === undefined) {
+          e.allow_app_login = true;
+        }
+      });
+
+      this.users.forEach((u) => {
+        if (u.allow_app_login === undefined) {
+          u.allow_app_login = true;
+        }
+        if (u.is_first_login === undefined) {
+          u.is_first_login = u.must_change_pwd ?? (!u.password);
+        }
+        if (!u.otp_code && u.setup_code_hash) {
+          u.otp_code = u.setup_code_hash;
         }
       });
 
@@ -327,15 +392,46 @@ export class LocalDatabase {
   public updateUserPassword(userId: string, newPasswordHash: string) {
     const usr = this.users.find((u) => u.id === userId);
     if (usr) {
+      usr.password = newPasswordHash;
       usr.setup_code_hash = newPasswordHash;
       usr.must_change_pwd = false;
       usr.updated_at = Date.now();
       if (this.currentUser?.id === userId) {
+        this.currentUser.password = newPasswordHash;
         this.currentUser.setup_code_hash = newPasswordHash;
         this.currentUser.must_change_pwd = false;
       }
+      this.saveToStorage();
       this.notify();
     }
+  }
+
+  public setUserPasswordAndCompleteFirstLogin(userId: string, newPasswordPlain: string): boolean {
+    const usr = this.users.find((u) => u.id === userId || u.employee_id === userId);
+    if (!usr) return false;
+
+    usr.password = newPasswordPlain;
+    usr.setup_code_hash = newPasswordPlain;
+    usr.is_first_login = false;
+    usr.otp_used = true;
+    usr.must_change_pwd = false;
+    usr.updated_at = Date.now();
+
+    if (this.currentUser && (this.currentUser.id === usr.id || this.currentUser.employee_id === usr.employee_id)) {
+      this.currentUser = {
+        ...this.currentUser,
+        password: newPasswordPlain,
+        setup_code_hash: newPasswordPlain,
+        is_first_login: false,
+        otp_used: true,
+        must_change_pwd: false,
+      };
+    }
+
+    this.logAudit('COMPLETE_FIRST_LOGIN_PWD', 'users', usr.id, null, { is_first_login: false, otp_used: true });
+    this.saveToStorage();
+    this.notify();
+    return true;
   }
 
   public getUsers(): User[] {
@@ -386,6 +482,7 @@ export class LocalDatabase {
   }
 
   private enqueueSync(entity_type: string, entity_id: string, operation_type: 'create' | 'update' | 'soft_delete', payload: any, base_version: number = 0) {
+    const currentUserId = this.currentUser?.id || this.currentUser?.employee_id || 'system_admin';
     const item: SyncQueueItem = {
       id: generateUUID(),
       entity_type,
@@ -399,6 +496,7 @@ export class LocalDatabase {
       last_attempt_at: null,
       last_error: null,
       created_at_local: Date.now(),
+      user_id: currentUserId,
     };
     this.syncQueue.unshift(item);
   }
@@ -409,6 +507,7 @@ export class LocalDatabase {
   }
 
   public saveOrgUnit(unit: Partial<OrganizationalUnit>): OrganizationalUnit {
+    this.assertOnline('إدارة الوحدات التنظيمية');
     const isNew = !unit.id;
     const now = Date.now();
     let saved: OrganizationalUnit;
@@ -447,6 +546,7 @@ export class LocalDatabase {
   }
 
   public deleteOrgUnit(id: string): boolean {
+    this.assertOnline('حذف الوحدة التنظيمية');
     const idx = this.orgUnits.findIndex((u) => u.id === id);
     if (idx === -1) return false;
     // Foreign key check: Check child units and employees
@@ -469,6 +569,7 @@ export class LocalDatabase {
   }
 
   public saveJobPosition(pos: Partial<JobPosition>): JobPosition {
+    this.assertOnline('إدارة المسميات الوظيفية');
     const isNew = !pos.id;
     const now = Date.now();
     let saved: JobPosition;
@@ -504,6 +605,7 @@ export class LocalDatabase {
   }
 
   public deleteJobPosition(id: string): boolean {
+    this.assertOnline('حذف المسمى الوظيفي');
     const idx = this.jobPositions.findIndex((j) => j.id === id);
     if (idx === -1) return false;
     const hasEmployees = this.employees.some((e) => e.job_position_id === id && !e.is_deleted);
@@ -531,13 +633,18 @@ export class LocalDatabase {
   public saveEmployee(
     emp: Partial<Employee>,
     assignedRole: UserRole = 'specialist_employee',
-    permissions?: { can_create_assets?: boolean; can_edit_existing_assets?: boolean }
+    permissions?: { can_create_assets?: boolean; can_edit_existing_assets?: boolean; allow_app_login?: boolean }
   ): { employee: Employee; user: User; setupCode: string } {
     const isNew = !emp.id;
+    if (!isNew) {
+      // Modifying existing employees is strictly ONLINE
+      this.assertOnline('تعديل بيانات الموظف');
+    }
     const now = Date.now();
     let savedEmp: Employee;
     let savedUser: User;
-    const setupCode = Math.floor(1000 + Math.random() * 9000).toString(); // 4 digits setup code
+    const setupCode = Math.floor(1000 + Math.random() * 9000).toString(); // 4 digits OTP setup code
+    const allowLogin = permissions?.allow_app_login ?? (emp.allow_app_login ?? true);
 
     if (isNew) {
       const empId = generateUUID();
@@ -549,6 +656,7 @@ export class LocalDatabase {
         organizational_unit_id: emp.organizational_unit_id || this.orgUnits[0]?.id || 'ou-001',
         job_position_id: emp.job_position_id || this.jobPositions[0]?.id || 'jp-003',
         notes: emp.notes || null,
+        allow_app_login: allowLogin,
         is_active: emp.is_active ?? true,
         created_at: now,
         updated_at: now,
@@ -557,14 +665,19 @@ export class LocalDatabase {
       };
       this.employees.push(savedEmp);
 
-      // Automated User provisioning as per plan section 7.1
+      // Automated User provisioning with OTP and first login requirement
       savedUser = {
         id: empId,
         employee_id: empId,
         role: assignedRole,
         can_create_assets: permissions?.can_create_assets ?? false,
         can_edit_existing_assets: permissions?.can_edit_existing_assets ?? false,
-        setup_code_hash: setupCode, // Hash representation in local client
+        otp_code: setupCode,
+        otp_used: false,
+        is_first_login: true,
+        password: null,
+        allow_app_login: allowLogin,
+        setup_code_hash: setupCode,
         setup_expires_at: now + 86400000, // 24 hours
         failed_attempts: 0,
         locked_until: null,
@@ -584,15 +697,26 @@ export class LocalDatabase {
       const idx = this.employees.findIndex((e) => e.id === emp.id);
       if (idx === -1) throw new Error('Employee not found');
       const old = this.employees[idx];
-      savedEmp = { ...old, ...emp, updated_at: now };
+      const updatedAllowLogin = permissions?.allow_app_login !== undefined
+        ? permissions.allow_app_login
+        : (emp.allow_app_login !== undefined ? emp.allow_app_login : (old.allow_app_login ?? true));
+
+      savedEmp = { ...old, ...emp, allow_app_login: updatedAllowLogin, updated_at: now };
       this.employees[idx] = savedEmp;
 
       const userIdx = this.users.findIndex((u) => u.employee_id === emp.id);
       if (userIdx !== -1) {
         this.users[userIdx].role = assignedRole;
+        this.users[userIdx].allow_app_login = updatedAllowLogin;
         if (permissions !== undefined) {
           this.users[userIdx].can_create_assets = permissions.can_create_assets ?? false;
           this.users[userIdx].can_edit_existing_assets = permissions.can_edit_existing_assets ?? false;
+        }
+        if (this.users[userIdx].is_first_login === undefined) {
+          this.users[userIdx].is_first_login = !this.users[userIdx].password;
+        }
+        if (!this.users[userIdx].otp_code && this.users[userIdx].setup_code_hash) {
+          this.users[userIdx].otp_code = this.users[userIdx].setup_code_hash;
         }
         this.users[userIdx].updated_at = now;
         savedUser = this.users[userIdx];
@@ -603,9 +727,15 @@ export class LocalDatabase {
           role: assignedRole,
           can_create_assets: permissions?.can_create_assets ?? false,
           can_edit_existing_assets: permissions?.can_edit_existing_assets ?? false,
+          otp_code: setupCode,
+          otp_used: false,
+          is_first_login: true,
+          password: null,
+          allow_app_login: updatedAllowLogin,
+          setup_code_hash: setupCode,
           failed_attempts: 0,
           locked_until: null,
-          must_change_pwd: false,
+          must_change_pwd: true,
           created_at: now,
           updated_at: now,
           server_version: 0,
@@ -628,17 +758,24 @@ export class LocalDatabase {
   }
 
   public resetEmployeePin(id: string): string {
+    this.assertOnline('إعادة تعيين رمز الدخول للموظف');
     const user = this.users.find((u) => u.employee_id === id);
     if (!user) throw new Error('مستخدم غير موجود');
     const newPin = Math.floor(1000 + Math.random() * 9000).toString();
+    user.otp_code = newPin;
     user.setup_code_hash = newPin;
+    user.otp_used = false;
+    user.is_first_login = true;
+    user.password = null;
     user.must_change_pwd = true;
     user.updated_at = Date.now();
+    this.saveToStorage();
     this.notify();
     return newPin;
   }
 
   public deleteEmployee(id: string): boolean {
+    this.assertOnline('حذف الموظف');
     const idx = this.employees.findIndex((e) => e.id === id);
     if (idx === -1) return false;
     const old = this.employees[idx];
@@ -659,6 +796,7 @@ export class LocalDatabase {
   }
 
   public saveAssetType(type: Partial<AssetType>): AssetType {
+    this.assertOnline('إدارة نماذج الأصول');
     const isNew = !type.id;
     const now = Date.now();
     let saved: AssetType;
@@ -704,6 +842,7 @@ export class LocalDatabase {
   }
 
   public saveFieldDefinition(field: Partial<AssetFieldDefinition>, options?: string[]): AssetFieldDefinition {
+    this.assertOnline('إدارة حقول النماذج');
     const isNew = !field.id;
     const now = Date.now();
     let saved: AssetFieldDefinition;
@@ -767,6 +906,7 @@ export class LocalDatabase {
   }
 
   public deleteAssetType(id: string): boolean {
+    this.assertOnline('حذف نوع الأصل');
     const idx = this.assetTypes.findIndex((t) => t.id === id);
     if (idx === -1) return false;
     const hasAssets = this.assets.some((a) => a.asset_type_id === id && !a.is_deleted);
@@ -780,6 +920,7 @@ export class LocalDatabase {
   }
 
   public deleteFieldDefinition(id: string): boolean {
+    this.assertOnline('حذف حقل النموذج');
     const idx = this.fieldDefinitions.findIndex((f) => f.id === id);
     if (idx === -1) return false;
     const old = this.fieldDefinitions[idx];
@@ -804,6 +945,10 @@ export class LocalDatabase {
 
   public saveAsset(asset: Partial<Asset>): Asset {
     const isNew = !asset.id;
+    if (!isNew) {
+      // Modifying existing assets is strictly ONLINE
+      this.assertOnline('تعديل الأصل');
+    }
     const now = Date.now();
     let saved: Asset;
 
@@ -879,6 +1024,7 @@ export class LocalDatabase {
   }
 
   public deleteAsset(id: string): boolean {
+    this.assertOnline('حذف الأصل');
     const idx = this.assets.findIndex((a) => a.id === id);
     if (idx === -1) return false;
     const old = this.assets[idx];
@@ -992,6 +1138,7 @@ export class LocalDatabase {
   }
 
   public saveInventoryItem(item: Partial<InventoryItem>, initialQty: number = 0, licenseDetails?: Partial<SoftwareLicense>): InventoryItem {
+    this.assertOnline('إدارة أصناف المخزون');
     const isNew = !item.id;
     const now = Date.now();
     let saved: InventoryItem;
@@ -1097,6 +1244,7 @@ export class LocalDatabase {
   }
 
   public deleteInventoryItem(id: string): boolean {
+    this.assertOnline('حذف صنف من المخزون');
     const idx = this.inventoryItems.findIndex((i) => i.id === id);
     if (idx === -1) return false;
     const old = this.inventoryItems[idx];
@@ -1108,6 +1256,7 @@ export class LocalDatabase {
   }
 
   public saveInventoryCategory(cat: Partial<InventoryCategory>): InventoryCategory {
+    this.assertOnline('إدارة تصنيفات المخزون');
     const isNew = !cat.id;
     let saved: InventoryCategory;
     if (isNew) {
@@ -1134,6 +1283,7 @@ export class LocalDatabase {
   }
 
   public deleteInventoryCategory(id: string): boolean {
+    this.assertOnline('حذف تصنيف المخزون');
     const idx = this.inventoryCategories.findIndex((c) => c.id === id);
     if (idx === -1) return false;
     const hasItems = this.inventoryItems.some((i) => i.category_id === id && !i.is_deleted);
@@ -1144,6 +1294,7 @@ export class LocalDatabase {
   }
 
   public saveStockLocation(loc: Partial<InventoryStockLocation>): InventoryStockLocation {
+    this.assertOnline('إدارة مواقع التخزين والمستودعات');
     const isNew = !loc.id;
     let saved: InventoryStockLocation;
     if (isNew) {
@@ -1167,6 +1318,7 @@ export class LocalDatabase {
   }
 
   public saveSoftwareLicense(lic: Partial<SoftwareLicense>): SoftwareLicense {
+    this.assertOnline('إدارة تراخيص البرامج');
     const isNew = !lic.id;
     let saved: SoftwareLicense;
     if (isNew) {
@@ -1196,6 +1348,7 @@ export class LocalDatabase {
   }
 
   public deleteSoftwareLicense(id: string): boolean {
+    this.assertOnline('حذف ترخيص البرامج');
     const idx = this.softwareLicenses.findIndex((l) => l.id === id);
     if (idx === -1) return false;
     this.softwareLicenses[idx].is_deleted = true;
@@ -1204,6 +1357,7 @@ export class LocalDatabase {
   }
 
   public recordTransaction(tx: Omit<InventoryTransaction, 'id' | 'created_at' | 'server_version'>): InventoryTransaction {
+    this.assertOnline('تسجيل حركة مخزنية');
     if (tx.quantity <= 0) throw new Error('كمية العملية يجب أن تكون أكبر من صفر');
 
     // Balance mutation rules
@@ -1290,6 +1444,7 @@ export class LocalDatabase {
     invoice: Partial<InventorySupplyInvoice>,
     items: { inventory_item_id: string; unit_price: number; quantity: number; notes?: string }[]
   ): InventorySupplyInvoice {
+    this.assertOnline('إدارة فواتير التوريد');
     const isNew = !invoice.id;
     const now = Date.now();
     let saved: InventorySupplyInvoice;
@@ -1350,6 +1505,7 @@ export class LocalDatabase {
   }
 
   public updateSupplyInvoiceStatus(id: string, newStatus: InvoiceStatus): InventorySupplyInvoice {
+    this.assertOnline('تغيير حالة فاتورة التوريد');
     const idx = this.supplyInvoices.findIndex((i) => i.id === id);
     if (idx === -1) throw new Error('فاتورة التوريد غير موجودة');
     const old = this.supplyInvoices[idx];
@@ -1432,6 +1588,7 @@ export class LocalDatabase {
   }
 
   public deleteSupplyInvoice(id: string): boolean {
+    this.assertOnline('حذف فاتورة التوريد');
     const idx = this.supplyInvoices.findIndex((i) => i.id === id);
     if (idx === -1) return false;
     const old = this.supplyInvoices[idx];
@@ -1455,6 +1612,7 @@ export class LocalDatabase {
     req: Partial<OfficialRequest>,
     lines: { item_description: string; quantity: number; notes?: string }[]
   ): OfficialRequest {
+    this.assertOnline('إدارة الطلبات الرسمية');
     const isNew = !req.id;
     const now = Date.now();
     let saved: OfficialRequest;
@@ -1510,6 +1668,7 @@ export class LocalDatabase {
   }
 
   public deleteOfficialRequest(id: string): boolean {
+    this.assertOnline('حذف الطلب الرسمي');
     const idx = this.officialRequests.findIndex((r) => r.id === id);
     if (idx === -1) return false;
     const old = this.officialRequests[idx];
@@ -1528,6 +1687,7 @@ export class LocalDatabase {
   }
 
   public saveItemCatalog(item: Partial<ItemCatalog>): ItemCatalog {
+    this.assertOnline('إدارة دليـل الأصناف والقطع');
     const isNew = !item.id;
     const now = Date.now();
     let saved: ItemCatalog;
@@ -1562,6 +1722,7 @@ export class LocalDatabase {
   }
 
   public deleteItemCatalog(id: string): boolean {
+    this.assertOnline('حذف قطعة من دليل الأصناف');
     const idx = this.itemCatalogs.findIndex((i) => i.id === id);
     if (idx === -1) return false;
     const old = this.itemCatalogs[idx];
@@ -1605,6 +1766,7 @@ export class LocalDatabase {
     asset?: Asset;
     partRequests?: TicketPartRequest[];
   } {
+    this.assertOnline('إحالة وتعيين المهندس للبلاغ');
     const idx = this.tickets.findIndex((t) => t.id === ticketId);
     if (idx === -1) throw new Error('تذكرة الصيانة غير موجودة');
     const old = this.tickets[idx];
@@ -1626,6 +1788,7 @@ export class LocalDatabase {
 
   public saveTicket(ticket: Partial<MaintenanceTicket>): MaintenanceTicket {
     const isNew = !ticket.id;
+    this.assertOnline(isNew ? 'فتح بلاغ صيانة جديد' : 'تعديل بيانات البلاغ');
     const now = Date.now();
     let saved: MaintenanceTicket;
 
@@ -1692,6 +1855,7 @@ export class LocalDatabase {
   }
 
   public deleteTicket(id: string): boolean {
+    this.assertOnline('حذف بلاغ صيانة');
     const idx = this.tickets.findIndex((t) => t.id === id);
     if (idx === -1) return false;
     const old = this.tickets[idx];
@@ -1715,6 +1879,7 @@ export class LocalDatabase {
       partLines?: { itemId: string; requestedQty: number; approvedQty?: number }[];
     } = {}
   ): MaintenanceTicket {
+    this.assertOnline('متابعة وتحديث حالة البلاغ');
     const idx = this.tickets.findIndex((t) => t.id === ticketId);
     if (idx === -1) throw new Error('Ticket not found');
     const ticket = this.tickets[idx];
@@ -1965,23 +2130,40 @@ export class LocalDatabase {
   }
 
   // --- Sync Operations & Queue (Section 6 & 10) ---
+  /**
+   * Returns sync queue isolated strictly for the current logged-in user
+   * so multiple users sharing the same phone do not see each other's operations.
+   */
   public getSyncQueue(): SyncQueueItem[] {
-    return this.syncQueue;
+    if (!this.currentUser) return [];
+    const myId = this.currentUser.id;
+    const myEmpId = this.currentUser.employee_id;
+    return this.syncQueue.filter((q) => {
+      if (!q.user_id) return true; // Legacy fallback
+      return q.user_id === myId || q.user_id === myEmpId;
+    });
   }
 
   public getSyncStats(): { pending: number; syncing: number; synced: number; conflict: number; failed: number; lastSyncAt: string } {
+    const userQueue = this.getSyncQueue();
     return {
-      pending: this.syncQueue.filter((q) => q.status === 'pending').length,
-      syncing: this.syncQueue.filter((q) => q.status === 'syncing').length,
-      synced: this.syncQueue.filter((q) => q.status === 'synced').length,
-      conflict: this.syncQueue.filter((q) => q.status === 'conflict').length,
-      failed: this.syncQueue.filter((q) => q.status === 'failed').length,
+      pending: userQueue.filter((q) => q.status === 'pending').length,
+      syncing: userQueue.filter((q) => q.status === 'syncing').length,
+      synced: userQueue.filter((q) => q.status === 'synced').length,
+      conflict: userQueue.filter((q) => q.status === 'conflict').length,
+      failed: userQueue.filter((q) => q.status === 'failed').length,
       lastSyncAt: this.metadata.last_sync_at || 'لم تتم المزامنة بعد',
     };
   }
 
   public clearSyncedQueue() {
-    this.syncQueue = this.syncQueue.filter((q) => q.status !== 'synced');
+    const myId = this.currentUser?.id;
+    const myEmpId = this.currentUser?.employee_id;
+    this.syncQueue = this.syncQueue.filter((q) => {
+      const isMine = !q.user_id || q.user_id === myId || q.user_id === myEmpId;
+      if (isMine && q.status === 'synced') return false;
+      return true;
+    });
     this.notify();
   }
 
@@ -2021,15 +2203,244 @@ export class LocalDatabase {
     this.notify();
   }
 
-  // Bidirectional Manual Sync Cycle as described in plan.md Section 6.2
-  public async syncNow(): Promise<{ success: boolean; pushed: number; pulled: number; conflicts: number; error?: string }> {
-    // 1. Mark pending as syncing
-    const pendingItems = this.syncQueue.filter((q) => q.status === 'pending');
-    if (pendingItems.length === 0) {
-      this.metadata.last_sync_at = new Date().toISOString();
-      this.notify();
-      return { success: true, pushed: 0, pulled: 0, conflicts: 0 };
+  /**
+   * One-way Server -> Phone download sync for all system data.
+   * Can be invoked automatically during login / splash screen, or manually from the top bar.
+   */
+  public async syncFromServerToPhone(): Promise<{ success: boolean; pulled: number; error?: string }> {
+    if (!this.isOnline()) {
+      return { success: false, pulled: 0, error: 'الجهاز في وضع عدم الاتصال (Offline)' };
     }
+
+    let pulledCount = 0;
+    try {
+      const collectionsToPull = [
+        'organizational_units',
+        'job_positions',
+        'employees',
+        'users',
+        'asset_types',
+        'asset_field_definitions',
+        'asset_field_options',
+        'assets',
+        'maintenance_tickets',
+        'ticket_histories',
+        'ticket_part_requests',
+        'inventory_categories',
+        'inventory_items',
+        'inventory_stock_locations',
+        'inventory_balances',
+        'inventory_transactions',
+        'software_licenses',
+        'inventory_supply_invoices',
+        'official_requests',
+        'item_catalogs',
+      ];
+
+      for (const col of collectionsToPull) {
+        try {
+          const colRef = collection(firestoreDb, col);
+          const snap = await getDocs(colRef);
+          if (snap.empty) continue;
+
+          const docs: any[] = [];
+          snap.forEach((d) => {
+            if (!d.id.startsWith('_schema_init')) {
+              docs.push({ ...d.data(), id: d.id });
+            }
+          });
+
+          if (docs.length === 0) continue;
+          pulledCount += docs.length;
+
+          if (col === 'assets') {
+            const pendingAssetIds = new Set(
+              this.syncQueue
+                .filter((q) => q.entity_type === 'assets' && q.status === 'pending')
+                .map((q) => q.entity_id)
+            );
+            docs.forEach((serverDoc) => {
+              if (pendingAssetIds.has(serverDoc.id)) return;
+              const idx = this.assets.findIndex((a) => a.id === serverDoc.id);
+              if (idx !== -1) {
+                this.assets[idx] = { ...this.assets[idx], ...serverDoc, is_synced: true };
+              } else if (!serverDoc.is_deleted) {
+                this.assets.push({ ...serverDoc, is_synced: true });
+              }
+            });
+          } else if (col === 'employees') {
+            const pendingEmpIds = new Set(
+              this.syncQueue
+                .filter((q) => q.entity_type === 'employees' && q.status === 'pending')
+                .map((q) => q.entity_id)
+            );
+            docs.forEach((serverDoc) => {
+              if (pendingEmpIds.has(serverDoc.id)) return;
+              const idx = this.employees.findIndex((e) => e.id === serverDoc.id);
+              if (idx !== -1) {
+                this.employees[idx] = { ...this.employees[idx], ...serverDoc };
+              } else if (!serverDoc.is_deleted) {
+                this.employees.push(serverDoc);
+              }
+            });
+          } else if (col === 'users') {
+            docs.forEach((serverDoc) => {
+              const idx = this.users.findIndex((u) => u.id === serverDoc.id);
+              if (idx !== -1) {
+                this.users[idx] = { ...this.users[idx], ...serverDoc };
+              } else if (!serverDoc.is_deleted) {
+                this.users.push(serverDoc);
+              }
+            });
+          } else if (col === 'maintenance_tickets') {
+            docs.forEach((serverDoc) => {
+              const idx = this.tickets.findIndex((t) => t.id === serverDoc.id);
+              if (idx !== -1) {
+                this.tickets[idx] = { ...this.tickets[idx], ...serverDoc };
+              } else if (!serverDoc.is_deleted) {
+                this.tickets.push(serverDoc);
+              }
+            });
+          } else if (col === 'ticket_histories') {
+            docs.forEach((serverDoc) => {
+              const idx = this.ticketHistories.findIndex((h) => h.id === serverDoc.id);
+              if (idx !== -1) {
+                this.ticketHistories[idx] = { ...this.ticketHistories[idx], ...serverDoc };
+              } else {
+                this.ticketHistories.push(serverDoc);
+              }
+            });
+          } else if (col === 'ticket_part_requests') {
+            docs.forEach((serverDoc) => {
+              const idx = this.ticketPartRequests.findIndex((p) => p.id === serverDoc.id);
+              if (idx !== -1) {
+                this.ticketPartRequests[idx] = { ...this.ticketPartRequests[idx], ...serverDoc };
+              } else {
+                this.ticketPartRequests.push(serverDoc);
+              }
+            });
+          } else if (col === 'inventory_items') {
+            docs.forEach((serverDoc) => {
+              const idx = this.inventoryItems.findIndex((i) => i.id === serverDoc.id);
+              if (idx !== -1) {
+                this.inventoryItems[idx] = { ...this.inventoryItems[idx], ...serverDoc };
+              } else if (!serverDoc.is_deleted) {
+                this.inventoryItems.push(serverDoc);
+              }
+            });
+          } else if (col === 'inventory_balances') {
+            docs.forEach((serverDoc) => {
+              const idx = this.inventoryBalances.findIndex(
+                (b) => b.item_id === serverDoc.item_id && b.location_id === serverDoc.location_id
+              );
+              if (idx !== -1) {
+                this.inventoryBalances[idx] = { ...this.inventoryBalances[idx], ...serverDoc };
+              } else {
+                this.inventoryBalances.push(serverDoc);
+              }
+            });
+          } else if (col === 'inventory_categories') {
+            docs.forEach((serverDoc) => {
+              const idx = this.inventoryCategories.findIndex((c) => c.id === serverDoc.id);
+              if (idx !== -1) {
+                this.inventoryCategories[idx] = { ...this.inventoryCategories[idx], ...serverDoc };
+              } else if (!serverDoc.is_deleted) {
+                this.inventoryCategories.push(serverDoc);
+              }
+            });
+          } else if (col === 'inventory_stock_locations') {
+            docs.forEach((serverDoc) => {
+              const idx = this.stockLocations.findIndex((l) => l.id === serverDoc.id);
+              if (idx !== -1) {
+                this.stockLocations[idx] = { ...this.stockLocations[idx], ...serverDoc };
+              } else if (!serverDoc.is_deleted) {
+                this.stockLocations.push(serverDoc);
+              }
+            });
+          } else if (col === 'official_requests') {
+            docs.forEach((serverDoc) => {
+              const idx = this.officialRequests.findIndex((r) => r.id === serverDoc.id);
+              if (idx !== -1) {
+                this.officialRequests[idx] = { ...this.officialRequests[idx], ...serverDoc };
+              } else {
+                this.officialRequests.push(serverDoc);
+              }
+            });
+          } else if (col === 'item_catalogs') {
+            docs.forEach((serverDoc) => {
+              const idx = this.itemCatalogs.findIndex((c) => c.id === serverDoc.id);
+              if (idx !== -1) {
+                this.itemCatalogs[idx] = { ...this.itemCatalogs[idx], ...serverDoc };
+              } else {
+                this.itemCatalogs.push(serverDoc);
+              }
+            });
+          } else if (col === 'organizational_units') {
+            docs.forEach((serverDoc) => {
+              const idx = this.orgUnits.findIndex((u) => u.id === serverDoc.id);
+              if (idx !== -1) {
+                this.orgUnits[idx] = { ...this.orgUnits[idx], ...serverDoc };
+              } else if (!serverDoc.is_deleted) {
+                this.orgUnits.push(serverDoc);
+              }
+            });
+          } else if (col === 'job_positions') {
+            docs.forEach((serverDoc) => {
+              const idx = this.jobPositions.findIndex((p) => p.id === serverDoc.id);
+              if (idx !== -1) {
+                this.jobPositions[idx] = { ...this.jobPositions[idx], ...serverDoc };
+              } else if (!serverDoc.is_deleted) {
+                this.jobPositions.push(serverDoc);
+              }
+            });
+          } else if (col === 'software_licenses') {
+            docs.forEach((serverDoc) => {
+              const idx = this.softwareLicenses.findIndex((s) => s.id === serverDoc.id);
+              if (idx !== -1) {
+                this.softwareLicenses[idx] = { ...this.softwareLicenses[idx], ...serverDoc };
+              } else if (!serverDoc.is_deleted) {
+                this.softwareLicenses.push(serverDoc);
+              }
+            });
+          }
+        } catch (colErr) {
+          console.warn(`Could not pull collection ${col}:`, colErr);
+        }
+      }
+
+      this.metadata.last_sync_at = new Date().toISOString();
+      this.saveToStorage();
+      this.notify();
+      return { success: true, pulled: pulledCount };
+    } catch (err: any) {
+      console.warn('Server to phone sync error:', err);
+      return { success: false, pulled: pulledCount, error: err.message };
+    }
+  }
+
+  /**
+   * Sync Cycle triggered from Top Navbar or Sync Dashboard:
+   * 1. Push (Two-Way): Only pushes Assets and Employees (and linked Users) created/modified by active user.
+   * 2. Pull (Server -> Phone): Downloads all collections from server to update phone data.
+   */
+  public async syncNow(): Promise<{ success: boolean; pushed: number; pulled: number; conflicts: number; error?: string }> {
+    if (!this.isOnline()) {
+      return {
+        success: false,
+        pushed: 0,
+        pulled: 0,
+        conflicts: 0,
+        error: 'الجهاز في وضع عدم الاتصال (Offline). يلزم توفر اتصال بالإنترنت لإجراء المزامنة.',
+      };
+    }
+
+    // 1. Isolate to current user's queue only
+    const userQueue = this.getSyncQueue();
+    // Only Assets, Employees, and Users sync upward (Two-way).
+    const allowedTwoWayEntities = ['assets', 'employees', 'users'];
+    const pendingItems = userQueue.filter(
+      (q) => q.status === 'pending' && allowedTwoWayEntities.includes(q.entity_type)
+    );
 
     pendingItems.forEach((item) => {
       item.status = 'syncing';
@@ -2037,9 +2448,6 @@ export class LocalDatabase {
       item.last_attempt_at = Date.now();
     });
     this.notify();
-
-    // Small delay to simulate network sync
-    await new Promise((resolve) => setTimeout(resolve, 800));
 
     let pushed = 0;
     let conflicts = 0;
@@ -2063,6 +2471,9 @@ export class LocalDatabase {
         op.status = 'synced';
         pushed++;
         this.bumpLocalVersion(op.entity_type, op.entity_id);
+        if (op.entity_type === 'assets') {
+          this.markAssetAsSynced(op.entity_id);
+        }
       } catch (err: any) {
         console.warn('Sync failed for item:', op.id, err);
         op.status = 'failed';
@@ -2070,25 +2481,15 @@ export class LocalDatabase {
       }
     }
 
-    try {
-      await setDoc(
-        doc(firestoreDb, 'system_metadata', 'app_state'),
-        {
-          last_sync_at: new Date().toISOString(),
-          last_pushed_count: pushed,
-          device_id: this.metadata.device_id,
-        },
-        { merge: true }
-      );
-    } catch (e) {
-      console.warn('Could not update system_metadata in Firestore', e);
-    }
+    // 2. Pull all collections from server to phone (Server -> Phone)
+    const pullResult = await this.syncFromServerToPhone();
 
     this.metadata.last_sync_at = new Date().toISOString();
-    this.logAudit('SYNC_CYCLE', 'sync_engine', 'client', null, { pushed, conflicts });
+    this.logAudit('SYNC_CYCLE', 'sync_engine', 'client', null, { pushed, pulled: pullResult.pulled, conflicts });
+    this.saveToStorage();
     this.notify();
 
-    return { success: conflicts === 0, pushed, pulled: 0, conflicts };
+    return { success: true, pushed, pulled: pullResult.pulled, conflicts };
   }
 
   private bumpLocalVersion(entityType: string, entityId: string) {
@@ -2111,7 +2512,13 @@ export class LocalDatabase {
   }
 
   public getAuditLogs(): AuditLog[] {
-    return this.auditLogs;
+    if (!this.currentUser) return [];
+    const myId = this.currentUser.id;
+    const myEmpId = this.currentUser.employee_id;
+    return this.auditLogs.filter((l) => {
+      if (!l.actor_user_id) return true;
+      return l.actor_user_id === myId || l.actor_user_id === myEmpId;
+    });
   }
 
   public clearAllData() {
@@ -2134,3 +2541,7 @@ export class LocalDatabase {
 }
 
 export const db = LocalDatabase.getInstance();
+
+export function checkOnlineStatus(operationNameAr?: string): boolean {
+  return db.checkOnlineStatus(operationNameAr);
+}

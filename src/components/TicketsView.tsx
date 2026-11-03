@@ -1131,15 +1131,17 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
               )}
 
               {/* State Machine Transition Actions (Protected by RBAC) */}
-              <div className="p-4 rounded-2xl bg-[#EDE6FA]/50 border border-[#B8A9E8]/40 space-y-3.5">
-                <div className="flex flex-col xs:flex-row items-start xs:items-center justify-between gap-1">
-                  <h4 className="text-xs font-extrabold text-[#1A1A2E]">
-                    إجراءات دورة حياة البلاغ (State Machine)
-                  </h4>
-                  <span className="text-[11px] font-mono text-[#4A4A5A]">
-                    الدور: {currentUser?.role}
-                  </span>
-                </div>
+              <div className={`rounded-2xl space-y-3.5 ${userRole === 'specialist_employee' ? 'p-0 bg-transparent border-0' : 'p-4 bg-[#EDE6FA]/50 border border-[#B8A9E8]/40'}`}>
+                {userRole !== 'specialist_employee' && (
+                  <div className="flex flex-col xs:flex-row items-start xs:items-center justify-between gap-1">
+                    <h4 className="text-xs font-extrabold text-[#1A1A2E]">
+                      إجراءات دورة حياة البلاغ (State Machine)
+                    </h4>
+                    <span className="text-[11px] font-mono text-[#4A4A5A]">
+                      الدور: {currentUser?.role}
+                    </span>
+                  </div>
+                )}
 
                 {/* Action: Accept (for technician) */}
                 {selectedTicket.status === 'submitted' && (
@@ -1323,55 +1325,26 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                 {/* ========================================================================= */}
                 {(selectedTicket.status === 'parts_approved' || selectedTicket.status === 'parts_partially_approved') && (
                   <div className="space-y-3 animate-in fade-in">
-                    {/* Locked notice */}
-                    <div className="p-3.5 rounded-2xl bg-emerald-50/90 border border-emerald-200 text-emerald-950 text-xs space-y-2 shadow-2xs">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                          <div>
-                            <span className="font-extrabold block">
-                              {selectedTicket.status === 'parts_approved'
-                                ? 'تم اعتماد كامل قطع الغيار وحجزها بالمخزون'
-                                : 'تم اعتماد قبول جزئي لقطع الغيار وحجزها بالمخزون'}
-                            </span>
-                            <span className="text-[11px] text-emerald-700">
-                              (تم قفل تعديل طلب القطع بعد اعتماد الصرف من قبل المدير)
-                            </span>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPrintHighlightLines([]);
-                            setShowPrintModal(true);
-                          }}
-                          className="px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs self-start sm:self-auto"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          <span>طباعة استمارة الصرف (A5)</span>
-                        </button>
-                      </div>
-
-                      {/* Display approved parts list (Read-Only) */}
-                      <div className="space-y-1.5 pt-2 border-t border-emerald-200/80">
-                        <span className="text-[11px] font-bold text-emerald-900 block">
-                          الأصناف والكميات المعتمدة للصيانة:
-                        </span>
+                    {userRole === 'specialist_employee' ? (
+                      /* Specialist Employee: Show ONLY the dispensed parts */
+                      <div className="space-y-1.5">
                         {selectedTicket.partRequests
                           ?.filter((pr: any) => pr.status === 'approved' || pr.status === 'partially_approved')
                           .map((pr: any) => (
-                            <div key={pr.id} className="space-y-1">
+                            <div key={pr.id} className="space-y-1.5">
                               {pr.lines?.map((line: any) => {
                                 const inv = inventoryItems.find((i) => i.id === line.inventory_item_id);
                                 return (
                                   <div
                                     key={line.id}
-                                    className="flex items-center justify-between p-2 rounded-xl bg-white border border-emerald-200 text-xs"
+                                    className="flex items-center justify-between p-3 rounded-2xl bg-white border border-emerald-200 text-xs shadow-2xs"
                                   >
-                                    <span className="font-bold text-gray-800">{inv?.name_ar || 'صنف'}</span>
-                                    <span className="font-mono font-bold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-lg">
-                                      الكمية المعتمدة: {line.quantity_approved ?? line.quantity_requested}
+                                    <div className="flex items-center gap-2">
+                                      <Package className="w-4 h-4 text-emerald-600" />
+                                      <span className="font-bold text-gray-800">{inv?.name_ar || 'صنف'}</span>
+                                    </div>
+                                    <span className="font-mono font-bold text-emerald-800 bg-emerald-100 px-3 py-1 rounded-xl">
+                                      الكمية: {line.quantity_approved ?? line.quantity_requested}
                                     </span>
                                   </div>
                                 );
@@ -1379,36 +1352,96 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                             </div>
                           ))}
                       </div>
-                    </div>
-
-                    {/* Submit completion after work done with approved parts */}
-                    {isAssignedTechnician ? (
-                      <div className="p-3.5 rounded-2xl bg-white/80 border border-white/70 space-y-2">
-                        <label className="text-xs font-bold text-gray-800 block">
-                          ملخص الأعمال المنجزة للإغلاق (بعد استخدام القطع المعتمدة):
-                        </label>
-                        <textarea
-                          placeholder="دوّن تفاصيل ما تم تركيبه وإصلاحه..."
-                          value={actionComment}
-                          onChange={(e) => setActionComment(e.target.value)}
-                          className="w-full p-3 rounded-xl bg-white border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#4A90D9]"
-                          rows={2}
-                        />
-                        <button
-                          onClick={() => handleTransition('submit_completion')}
-                          className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 active:scale-95 transition-all shadow-xs flex items-center justify-center gap-1.5"
-                        >
-                          <Check className="w-4 h-4" />
-                          <span>اكتمال العملية كمنجزة</span>
-                        </button>
-                      </div>
                     ) : (
-                      <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 text-xs flex items-center gap-2 text-amber-900">
-                        <Lock className="w-4 h-4 text-amber-600 shrink-0" />
-                        <span>
-                          زر &quot;اكتمال العملية كمنجزة&quot; متاح حصرياً للمهندس أو الفني المرتبط بالعملية.
-                        </span>
-                      </div>
+                      <>
+                        {/* Locked notice */}
+                        <div className="p-3.5 rounded-2xl bg-emerald-50/90 border border-emerald-200 text-emerald-950 text-xs space-y-2 shadow-2xs">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                              <div>
+                                <span className="font-extrabold block">
+                                  {selectedTicket.status === 'parts_approved'
+                                    ? 'تم اعتماد كامل قطع الغيار وحجزها بالمخزون'
+                                    : 'تم اعتماد قبول جزئي لقطع الغيار وحجزها بالمخزون'}
+                                </span>
+                                <span className="text-[11px] text-emerald-700">
+                                  (تم قفل تعديل طلب القطع بعد اعتماد الصرف من قبل المدير)
+                                </span>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPrintHighlightLines([]);
+                                setShowPrintModal(true);
+                              }}
+                              className="px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs self-start sm:self-auto"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              <span>طباعة استمارة الصرف (A5)</span>
+                            </button>
+                          </div>
+
+                          {/* Display approved parts list (Read-Only) */}
+                          <div className="space-y-1.5 pt-2 border-t border-emerald-200/80">
+                            <span className="text-[11px] font-bold text-emerald-900 block">
+                              الأصناف والكميات المعتمدة للصيانة:
+                            </span>
+                            {selectedTicket.partRequests
+                              ?.filter((pr: any) => pr.status === 'approved' || pr.status === 'partially_approved')
+                              .map((pr: any) => (
+                                <div key={pr.id} className="space-y-1">
+                                  {pr.lines?.map((line: any) => {
+                                    const inv = inventoryItems.find((i) => i.id === line.inventory_item_id);
+                                    return (
+                                      <div
+                                        key={line.id}
+                                        className="flex items-center justify-between p-2 rounded-xl bg-white border border-emerald-200 text-xs"
+                                      >
+                                        <span className="font-bold text-gray-800">{inv?.name_ar || 'صنف'}</span>
+                                        <span className="font-mono font-bold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-lg">
+                                          الكمية المعتمدة: {line.quantity_approved ?? line.quantity_requested}
+                                        </span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              ))}
+                          </div>
+                        </div>
+
+                        {/* Submit completion after work done with approved parts */}
+                        {isAssignedTechnician ? (
+                          <div className="p-3.5 rounded-2xl bg-white/80 border border-white/70 space-y-2">
+                            <label className="text-xs font-bold text-gray-800 block">
+                              ملخص الأعمال المنجزة للإغلاق (بعد استخدام القطع المعتمدة):
+                            </label>
+                            <textarea
+                              placeholder="دوّن تفاصيل ما تم تركيبه وإصلاحه..."
+                              value={actionComment}
+                              onChange={(e) => setActionComment(e.target.value)}
+                              className="w-full p-3 rounded-xl bg-white border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#4A90D9]"
+                              rows={2}
+                            />
+                            <button
+                              onClick={() => handleTransition('submit_completion')}
+                              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 active:scale-95 transition-all shadow-xs flex items-center justify-center gap-1.5"
+                            >
+                              <Check className="w-4 h-4" />
+                              <span>اكتمال العملية كمنجزة</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 text-xs flex items-center gap-2 text-amber-900">
+                            <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+                            <span>
+                              زر &quot;اكتمال العملية كمنجزة&quot; متاح حصرياً للمهندس أو الفني المرتبط بالعملية.
+                            </span>
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 )}

@@ -18,17 +18,27 @@ import { SyncDashboardView } from './components/SyncDashboardView';
 import { NotificationDrawer } from './components/NotificationDrawer';
 import { BackButton } from './components/BackButton';
 import { LoginView } from './components/LoginView';
+import { SplashScreen } from './components/SplashScreen';
 import { BottomNav } from './components/BottomNav';
 import { db } from './data/localDb';
 import { CheckCircle2, AlertTriangle } from 'lucide-react';
 
 export default function App() {
+  const [showSplash, setShowSplash] = useState<boolean>(true);
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
   const [, setDbVersion] = useState(0);
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [isNotificationDrawerOpen, setIsNotificationDrawerOpen] = useState<boolean>(false);
   const [syncToast, setSyncToast] = useState<{ message: string; type: 'success' | 'warn' } | null>(null);
+
+  // Show splash screen for exactly 5 seconds on cold start / app launch
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setShowSplash(false);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Sidebar responsive & animation states
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
@@ -90,9 +100,27 @@ export default function App() {
     }
   };
 
+  const handleLoginSuccess = () => {
+    setIsLoggedIn(true);
+    // Automatic Server -> Phone sync trigger during login
+    db.syncFromServerToPhone().catch((err) => {
+      console.warn('Auto sync on login error:', err);
+    });
+  };
+
+  const handleLogout = () => {
+    db.logout();
+    setIsLoggedIn(false);
+  };
+
+  // 5-second application startup splash screen
+  if (showSplash) {
+    return <SplashScreen onFinish={() => setShowSplash(false)} />;
+  }
+
   // If user is not logged in, render the professional LoginView
   if (!isLoggedIn) {
-    return <LoginView onLoginSuccess={() => setIsLoggedIn(true)} />;
+    return <LoginView onLoginSuccess={handleLoginSuccess} />;
   }
 
   return (
@@ -106,7 +134,7 @@ export default function App() {
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         syncPendingCount={syncStats.pending}
-        onLogout={() => setIsLoggedIn(false)}
+        onLogout={handleLogout}
       />
 
       {/* Main Content Area (To the left of the sidebar) */}
@@ -127,13 +155,13 @@ export default function App() {
               setIsSidebarOpen(!isSidebarOpen);
             }
           }}
-          onLogout={() => setIsLoggedIn(false)}
+          onLogout={handleLogout}
         />
 
         {/* Viewport Content */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 pb-28 sm:pb-32 relative">
-          {/* Back Button on all sub-screens on top-right */}
-          {currentTab !== 'dashboard' && (
+          {/* Back Button on all sub-screens on top-right (Hidden when sidebar is open to prevent overlap) */}
+          {currentTab !== 'dashboard' && !isMobileSidebarOpen && (
             <BackButton onClick={() => setCurrentTab('dashboard')} />
           )}
 
@@ -176,8 +204,12 @@ export default function App() {
         </footer>
       </div>
 
-      {/* Floating Bottom Quick Access Navigation Bar (Role-filtered) */}
-      <BottomNav currentTab={currentTab} onSelectTab={setCurrentTab} />
+      {/* Floating Bottom Quick Access Navigation Bar (Role-filtered & hides when mobile sidebar opens) */}
+      <BottomNav
+        currentTab={currentTab}
+        onSelectTab={setCurrentTab}
+        isMobileSidebarOpen={isMobileSidebarOpen}
+      />
 
       {/* Sync Toast Notification */}
       {syncToast && (

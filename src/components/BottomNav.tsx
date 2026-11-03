@@ -12,9 +12,14 @@ import { UserRole } from '../types';
 interface BottomNavProps {
   currentTab: string;
   onSelectTab: (tab: string) => void;
+  isMobileSidebarOpen?: boolean;
 }
 
-export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onSelectTab }) => {
+export const BottomNav: React.FC<BottomNavProps> = ({
+  currentTab,
+  onSelectTab,
+  isMobileSidebarOpen = false,
+}) => {
   const [, setDbRev] = useState(0);
 
   useEffect(() => {
@@ -96,7 +101,11 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onSelectTab })
     <aside
       dir="rtl"
       aria-label="شريط الوصول السريع السفلي"
-      className="fixed bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-40 w-[95%] max-w-lg transition-all duration-300 pointer-events-auto"
+      className={`fixed bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-30 w-[95%] max-w-lg transition-all duration-300 ${
+        isMobileSidebarOpen
+          ? 'opacity-0 pointer-events-none translate-y-12'
+          : 'opacity-100 pointer-events-auto translate-y-0'
+      }`}
     >
       <nav className="glass-card-t1 bg-white/92 backdrop-blur-xl border border-white/90 shadow-[0_10px_35px_rgba(31,38,135,0.18)] rounded-2xl sm:rounded-3xl p-1.5 sm:p-2 flex items-center justify-around gap-1">
         {visibleItems.map((item) => {

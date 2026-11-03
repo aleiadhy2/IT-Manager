@@ -42,6 +42,7 @@ export interface Employee {
   organizational_unit_id: string;
   job_position_id: string;
   notes?: string | null;
+  allow_app_login?: boolean; // Controls whether this employee is permitted to log into the app
   is_active: boolean;
   created_at: number;
   updated_at: number;
@@ -63,6 +64,11 @@ export interface User {
   can_create_assets?: boolean; // Grants adding new assets and editing newly entered unsynced assets
   can_edit_existing_assets?: boolean; // Grants editing existing stored assets
   setup_code_hash?: string | null; // Argon2 / SHA-256 for setup code
+  otp_code?: string | null; // One-time OTP code for first-time login
+  otp_used?: boolean; // True once the OTP has been used to set permanent password
+  is_first_login?: boolean; // True if user has never completed first login and password creation
+  password?: string | null; // Permanent password created on first login
+  allow_app_login?: boolean; // Whether the user is permitted to log in
   setup_expires_at?: number | null;
   failed_attempts: number;
   locked_until?: number | null;
@@ -373,6 +379,7 @@ export interface SyncQueueItem {
   last_attempt_at?: number | null;
   last_error?: string | null;
   created_at_local: number;
+  user_id?: string;
 }
 
 export interface AuditLog {

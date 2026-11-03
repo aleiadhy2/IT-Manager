@@ -128,13 +128,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {isMobileOpen && (
         <div
           onClick={onCloseMobile}
-          className="fixed inset-0 z-40 bg-black/30 backdrop-blur-sm lg:hidden transition-opacity duration-300 ease-in-out"
+          className="fixed inset-0 z-[60] bg-black/40 backdrop-blur-sm lg:hidden transition-opacity duration-300 ease-in-out"
         />
       )}
 
       {/* Sidebar Container (Desktop & Mobile) - Positioned on the RIGHT in RTL */}
       <aside
-        className={`fixed lg:sticky top-0 right-0 z-40 h-screen transition-all duration-300 ease-in-out flex flex-col justify-between glass-card-t1 border-l border-white/70 shadow-2xl lg:shadow-none bg-white/80 backdrop-blur-xl ${
+        className={`fixed lg:sticky top-0 right-0 z-[70] lg:z-30 h-screen transition-all duration-300 ease-in-out flex flex-col justify-between glass-card-t1 border-l border-white/70 shadow-2xl lg:shadow-none bg-white/80 backdrop-blur-xl ${
           isOpen ? 'lg:w-64' : 'lg:w-20'
         } ${
           isMobileOpen

@@ -10,6 +10,13 @@ import {
   Trash2,
   ShieldCheck,
   BookUser,
+  Eye,
+  EyeOff,
+  Lock,
+  User,
+  Phone,
+  Briefcase,
+  Building2,
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { Employee, UserRole } from '../types';
@@ -22,6 +29,13 @@ export const OrgEmployeesView: React.FC = () => {
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
   const [provisionedCodeModal, setProvisionedCodeModal] = useState<{ name: string; code: string } | null>(null);
 
+  // Tabs state in Add/Edit Employee modal: 'details' or 'permissions'
+  const [empModalTab, setEmpModalTab] = useState<'details' | 'permissions'>('details');
+
+  // Viewing Employee Details Modal State
+  const [viewingEmployee, setViewingEmployee] = useState<any | null>(null);
+  const [isDetailsOtpRevealed, setIsDetailsOtpRevealed] = useState(false);
+
   // Form State
   const [empName, setEmpName] = useState('');
   const [empPhone, setEmpPhone] = useState('');
@@ -31,6 +45,7 @@ export const OrgEmployeesView: React.FC = () => {
   const [empRole, setEmpRole] = useState<UserRole>('specialist_employee');
   const [canCreateAssets, setCanCreateAssets] = useState(false);
   const [canEditExistingAssets, setCanEditExistingAssets] = useState(false);
+  const [allowAppLogin, setAllowAppLogin] = useState<boolean>(true);
   const [generateNewPin, setGenerateNewPin] = useState(false);
   const [showPermissionPrompt, setShowPermissionPrompt] = useState(false);
 
@@ -89,7 +104,16 @@ export const OrgEmployeesView: React.FC = () => {
 
   const handleSaveEmployee = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!empName.trim() || !empPhone.trim()) return;
+    if (!empName.trim()) {
+      setEmpModalTab('details');
+      alert('يرجى إدخال الاسم الكامل للموظف');
+      return;
+    }
+    if (!empPhone.trim()) {
+      setEmpModalTab('details');
+      alert('يرجى إدخال رقم جوال الموظف');
+      return;
+    }
 
     try {
       if (editingEmployee) {
@@ -101,11 +125,13 @@ export const OrgEmployeesView: React.FC = () => {
             phone_number: empPhone.trim(),
             organizational_unit_id: empUnitId || orgUnits[0]?.id || '',
             job_position_id: empJobId || jobPositions[0]?.id || '',
+            allow_app_login: allowAppLogin,
           },
           empRole,
           {
             can_create_assets: canCreateAssets,
             can_edit_existing_assets: canEditExistingAssets,
+            allow_app_login: allowAppLogin,
           }
         );
         
@@ -125,11 +151,13 @@ export const OrgEmployeesView: React.FC = () => {
             phone_number: empPhone.trim(),
             organizational_unit_id: empUnitId || orgUnits[0]?.id || '',
             job_position_id: empJobId || jobPositions[0]?.id || '',
+            allow_app_login: allowAppLogin,
           },
           empRole,
           {
             can_create_assets: canCreateAssets,
             can_edit_existing_assets: canEditExistingAssets,
+            allow_app_login: allowAppLogin,
           }
         );
         setShowAddEmpModal(false);
@@ -138,6 +166,7 @@ export const OrgEmployeesView: React.FC = () => {
         setEmpCode('');
         setCanCreateAssets(false);
         setCanEditExistingAssets(false);
+        setAllowAppLogin(true);
         setProvisionedCodeModal({ name: result.employee.full_name, code: result.setupCode });
       }
     } catch (err: any) {
@@ -165,7 +194,9 @@ export const OrgEmployeesView: React.FC = () => {
     setEmpRole(emp.user?.role || 'specialist_employee');
     setCanCreateAssets(emp.user?.can_create_assets ?? false);
     setCanEditExistingAssets(emp.user?.can_edit_existing_assets ?? false);
+    setAllowAppLogin(emp.allow_app_login ?? emp.user?.allow_app_login ?? true);
     setGenerateNewPin(false);
+    setEmpModalTab('details');
     setShowAddEmpModal(true);
   };
 
@@ -230,6 +261,8 @@ export const OrgEmployeesView: React.FC = () => {
               setEmpRole('specialist_employee');
               setCanCreateAssets(false);
               setCanEditExistingAssets(false);
+              setAllowAppLogin(true);
+              setEmpModalTab('details');
               setShowAddEmpModal(true);
             }}
             className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#4A90D9] hover:bg-[#3b7dc1] text-white text-xs sm:text-sm font-bold shadow-md shadow-[#4A90D9]/20 transition-all active:scale-95 cursor-pointer"
@@ -282,14 +315,17 @@ export const OrgEmployeesView: React.FC = () => {
           <table className="w-full text-right border-collapse">
             <thead>
               <tr className="bg-white/80 border-b border-gray-100 text-[11px] font-extrabold text-[#8E8E93] uppercase tracking-wider">
-                <th className="py-2.5 px-4 w-[42%]">الموظف والرقم الوظيفي</th>
-                <th className="py-2.5 px-4">المسمى الوظيفي</th>
-                <th className="py-2.5 px-4">الصلاحية (RBAC)</th>
-                <th className="py-2.5 px-4 text-center w-[130px]">الإجراءات</th>
+                <th className="py-2.5 px-4 w-[32%]">الموظف والرقم الوظيفي</th>
+                <th className="py-2.5 px-4">المسمى والوحدة التنظيمية</th>
+                <th className="py-2.5 px-4">الصلاحية وتصريح الدخول</th>
+                <th className="py-2.5 px-4 text-center w-[180px]">الإجراءات</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100/80 text-xs">
               {filteredEmployees.map((emp: any) => {
+                const user = emp.user;
+                const isLoginAllowed = emp.allow_app_login ?? user?.allow_app_login ?? true;
+
                 return (
                   <tr
                     key={emp.id}
@@ -297,12 +333,19 @@ export const OrgEmployeesView: React.FC = () => {
                   >
                     {/* Employee & Code */}
                     <td className="py-2.5 px-4">
-                      <div className="flex items-center gap-3">
+                      <div
+                        onClick={() => {
+                          setViewingEmployee(emp);
+                          setIsDetailsOtpRevealed(false);
+                        }}
+                        className="flex items-center gap-3 cursor-pointer group-hover:opacity-95"
+                        title="انقر لعرض تفاصيل الموظف"
+                      >
                         <div className="w-7 h-7 rounded-xl bg-gradient-to-tr from-[#4A90D9] to-blue-600 text-white flex items-center justify-center font-bold text-xs shadow-xs shrink-0">
                           {emp.full_name.charAt(0)}
                         </div>
                         <div>
-                          <span className="font-bold text-[#1A1A2E] block text-xs sm:text-sm">{emp.full_name}</span>
+                          <span className="font-bold text-[#1A1A2E] block text-xs sm:text-sm hover:text-[#4A90D9] transition-colors">{emp.full_name}</span>
                           <span className="font-mono text-[10px] text-[#4A90D9] bg-blue-50 px-1.5 py-0.2 rounded font-bold">
                             {emp.employee_code}
                           </span>
@@ -310,12 +353,15 @@ export const OrgEmployeesView: React.FC = () => {
                       </div>
                     </td>
 
-                    {/* Position */}
+                    {/* Position & Unit */}
                     <td className="py-2.5 px-4 font-semibold text-[#4A4A5A]">
-                      {emp.position?.name || 'غير محدد'}
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-bold text-[#1A1A2E]">{emp.position?.name || 'غير محدد'}</span>
+                        <span className="text-[10px] text-[#8E8E93]">{emp.unit?.name || 'بدون وحدة'}</span>
+                      </div>
                     </td>
 
-                    {/* Role Badge & Extra Asset Permissions */}
+                    {/* Role Badge, Extra Asset Permissions & App Login Permission */}
                     <td className="py-2.5 px-4">
                       <div className="flex flex-col gap-1 items-start">
                         {getRoleBadge(emp.user?.role)}
@@ -329,16 +375,37 @@ export const OrgEmployeesView: React.FC = () => {
                             تعديل أصول
                           </span>
                         )}
+                        {/* Status badge for Allow App Login */}
+                        {!isLoginAllowed ? (
+                          <span className="inline-flex items-center gap-1 text-[9px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">
+                            الدخول للتطبيق: معطل ✕
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[9px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                            الدخول للتطبيق: مسموح ✓
+                          </span>
+                        )}
                       </div>
                     </td>
 
-                    {/* Actions: Edit button with icon, label, and shadow */}
+                    {/* Actions: Details button, Edit button, Delete */}
                     <td className="py-2.5 px-4 text-center">
                       <div className="flex items-center justify-center gap-1.5">
                         <button
+                          onClick={() => {
+                            setViewingEmployee(emp);
+                            setIsDetailsOtpRevealed(false);
+                          }}
+                          title="عرض تفاصيل الموظف"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-[#4A90D9] text-[#4A90D9] hover:text-white border border-blue-200/80 text-xs font-bold transition-all duration-150 active:scale-95 cursor-pointer shadow-xs"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>التفاصيل</span>
+                        </button>
+                        <button
                           onClick={() => openEditEmployee(emp)}
                           title="تعديل بيانات وصلاحيات الموظف"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-[#4A90D9] text-[#1A1A2E] hover:text-white border border-gray-200/90 hover:border-[#4A90D9] text-xs font-bold shadow-md shadow-gray-200/80 hover:shadow-[#4A90D9]/25 transition-all duration-150 active:scale-95 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-[#4A90D9] text-[#1A1A2E] hover:text-white border border-gray-200/90 hover:border-[#4A90D9] text-xs font-bold shadow-md shadow-gray-200/80 hover:shadow-[#4A90D9]/25 transition-all duration-150 active:scale-95 cursor-pointer"
                         >
                           <Edit2 className="w-3.5 h-3.5 text-[#4A90D9] group-hover:text-white transition-colors" />
                           <span>تعديل</span>
@@ -388,13 +455,13 @@ export const OrgEmployeesView: React.FC = () => {
             </div>
             <div>
               <span className="text-xs font-bold text-amber-800 bg-amber-50 px-3 py-1 rounded-full border border-amber-200">
-                رمز الدخول المؤقت للموظف الجديد
+                رمز التحقق (OTP) للدخول لمرة واحدة
               </span>
               <h3 className="text-lg font-black text-[#1A1A2E] mt-2">
                 {provisionedCodeModal.name}
               </h3>
-              <p className="text-xs text-[#4A4A5A] mt-1">
-                هذا الرمز مكون من 4 أرقام ويُستخدم لتسجيل دخول الموظف لأول مرة (يرجى إبلاغه به):
+              <p className="text-xs text-[#4A4A5A] mt-1 leading-relaxed">
+                هذا الرمز يعمل ككلمة مرور لمرة واحدة لتسجيل الدخول الأول للموظف عبر رقم الهاتف. عند دخوله بالرمز، سيتم توجيهه مباشرة لشاشة إنشاء كلمة مروره الدائمة، ولن يُطلب منه رمز التحقق OTP بعد ذلك:
               </p>
             </div>
 
@@ -423,7 +490,7 @@ export const OrgEmployeesView: React.FC = () => {
         </div>
       )}
 
-      {/* ADD / EDIT EMPLOYEE MODAL */}
+      {/* ADD / EDIT EMPLOYEE MODAL WITH TABS */}
       {showAddEmpModal && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-md flex items-center justify-center p-4">
           <form
@@ -433,7 +500,7 @@ export const OrgEmployeesView: React.FC = () => {
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="text-base font-bold text-[#1A1A2E] flex items-center gap-2">
                 <Users className="w-5 h-5 text-[#4A90D9]" />
-                <span>{editingEmployee ? 'تعديل حساب موظف' : 'تسجيل موظف وحساب جديد'}</span>
+                <span>{editingEmployee ? 'تعديل بيانات وحساب الموظف' : 'تسجيل موظف وحساب جديد'}</span>
               </h3>
               <button
                 type="button"
@@ -444,172 +511,235 @@ export const OrgEmployeesView: React.FC = () => {
               </button>
             </div>
 
-            <div className="space-y-3.5 text-xs">
-              <div>
-                <label className="font-bold text-[#1A1A2E] block mb-1">الاسم الكامل *</label>
-                <input
-                  type="text"
-                  required
-                  value={empName}
-                  onChange={(e) => setEmpName(e.target.value)}
-                  autoComplete="off"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#4A90D9]/30 focus:border-[#4A90D9]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="font-bold text-[#1A1A2E]">رقم الجوال *</label>
-                    <button
-                      type="button"
-                      onClick={handlePickContactClick}
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#4A90D9] hover:text-[#3b7dc1] hover:underline"
-                      title="جلب رقم الهاتف من جهات الاتصال بالجوال"
-                    >
-                      <BookUser className="w-3.5 h-3.5" />
-                      <span>جلب من جهات الاتصال</span>
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    required
-                    value={empPhone}
-                    onChange={(e) => setEmpPhone(e.target.value)}
-                    autoComplete="off"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#4A90D9]/30 focus:border-[#4A90D9]"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-[#1A1A2E] block mb-1">الرقم الوظيفي (تلقائي أو مخصص)</label>
-                  <input
-                    type="text"
-                    value={empCode}
-                    onChange={(e) => setEmpCode(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-xs font-mono"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-[#1A1A2E] block mb-1">الوحدة التنظيمية</label>
-                  <select
-                    value={empUnitId}
-                    onChange={(e) => setEmpUnitId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-xs font-semibold cursor-pointer"
-                  >
-                    <option value="">بدون وحدة تنظيمية</option>
-                    {orgUnits.map((u) => (
-                      <option key={u.id} value={u.id}>{u.name}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="font-bold text-[#1A1A2E] block mb-1">المسمى الوظيفي</label>
-                  <select
-                    value={empJobId}
-                    onChange={(e) => setEmpJobId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-xs font-semibold cursor-pointer"
-                  >
-                    <option value="">بدون مسمى</option>
-                    {jobPositions.map((j) => (
-                      <option key={j.id} value={j.id}>{j.name}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="font-bold text-[#1A1A2E] block mb-1">دور وصلاحية النظام (RBAC)</label>
-                <select
-                  value={empRole}
-                  onChange={(e) => setEmpRole(e.target.value as UserRole)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-xs font-bold text-[#4A90D9] cursor-pointer"
-                >
-                  <option value="specialist_employee">أخصائي موظف (فتح تذاكر ومتابعة الأصول)</option>
-                  <option value="support_engineer">مهندس دعم فني (استلام وإصلاح البلاغات)</option>
-                  <option value="network_engineer">مهندس شبكات وبنية تحتية</option>
-                  <option value="approval_authority">سلطة الاعتماد (اعتماد قطع المخزون وإغلاق التذاكر)</option>
-                  <option value="system_admin">مدير النظام (تحكم كامل في الحوكمة والأصول)</option>
-                </select>
-              </div>
-
-              {/* Asset Management Permissions (Checkbox options) */}
-              {empRole !== 'system_admin' ? (
-                <div className="p-3.5 rounded-2xl bg-blue-50/80 border border-blue-200/90 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs text-[#1A1A2E] flex items-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4 text-blue-700" />
-                      <span>صلاحيات إدارة الأصول والمعدات</span>
-                    </span>
-                    <span className="text-[10px] text-blue-700 bg-blue-100/70 px-2 py-0.5 rounded-full font-bold">
-                      أذونات مخصصة
-                    </span>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {/* Checkbox 1: Create Assets (and edit own unsynced) */}
-                    <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-white border border-blue-100 hover:border-blue-300 transition-colors cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={canCreateAssets}
-                        onChange={(e) => setCanCreateAssets(e.target.checked)}
-                        className="mt-0.5 w-4 h-4 text-[#4A90D9] rounded border-gray-300 focus:ring-[#4A90D9] cursor-pointer"
-                      />
-                      <div className="flex-1">
-                        <span className="font-bold text-xs text-[#1A1A2E] block">
-                          منح صلاحية اضافة اصول جديدة
-                        </span>
-                        <span className="text-[11px] text-[#4A4A5A] block mt-0.5 leading-relaxed">
-                          عند اختيارها تظهر للمستخدم شاشة ادارة الاصول لاضافة اصل جديد فقط مع امكانية تعديل الاصول المدخلة حديثا من قبل نفس المستخدم ( لم تتم مزامنتها بعد).
-                        </span>
-                      </div>
-                    </label>
-
-                    {/* Checkbox 2: Edit Existing Stored Assets */}
-                    <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-white border border-blue-100 hover:border-blue-300 transition-colors cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={canEditExistingAssets}
-                        onChange={(e) => setCanEditExistingAssets(e.target.checked)}
-                        className="mt-0.5 w-4 h-4 text-[#4A90D9] rounded border-gray-300 focus:ring-[#4A90D9] cursor-pointer"
-                      />
-                      <div className="flex-1">
-                        <span className="font-bold text-xs text-[#1A1A2E] block">
-                          منح صلاحية تعديل اصول موجودة
-                        </span>
-                        <span className="text-[11px] text-[#4A4A5A] block mt-0.5 leading-relaxed">
-                          تمنح صلاحية لتعديل بيانات اصول مخزنة من سابق.
-                        </span>
-                      </div>
-                    </label>
-                  </div>
-                </div>
-              ) : (
-                <div className="p-3.5 rounded-2xl bg-purple-50/80 border border-purple-200 text-xs font-bold text-purple-900 flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-purple-700 shrink-0" />
-                  <span>
-                    ملاحظة: صلاحية مدير النظام (Admin) تمتلك كافة الصلاحيات على الأصول تلقائياً (إضافة، تعديل، وحذف).
-                  </span>
-                </div>
-              )}
-
-              {editingEmployee && (
-                <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 space-y-2">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={generateNewPin}
-                      onChange={(e) => setGenerateNewPin(e.target.checked)}
-                      className="w-4 h-4 text-[#4A90D9]"
-                    />
-                    <span className="font-bold text-amber-900">إعادة تعيين وتوليد رمز دخول جديد (PIN) لهذا الموظف</span>
-                  </label>
-                </div>
-              )}
+            {/* SEGMENTED TAB SWITCHER */}
+            <div className="flex border-b border-gray-200 bg-gray-50/70 p-1 rounded-2xl gap-1">
+              <button
+                type="button"
+                onClick={() => setEmpModalTab('details')}
+                className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  empModalTab === 'details'
+                    ? 'bg-white text-[#4A90D9] shadow-sm'
+                    : 'text-[#8E8E93] hover:text-[#1A1A2E]'
+                }`}
+              >
+                <User className="w-4 h-4" />
+                <span>تفاصيل الموظف</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setEmpModalTab('permissions')}
+                className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  empModalTab === 'permissions'
+                    ? 'bg-white text-[#4A90D9] shadow-sm'
+                    : 'text-[#8E8E93] hover:text-[#1A1A2E]'
+                }`}
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>صلاحيات الموظف</span>
+              </button>
             </div>
 
+            {/* TAB 1: تفاصيل الموظف */}
+            {empModalTab === 'details' && (
+              <div className="space-y-3.5 text-xs">
+                <div>
+                  <label className="font-bold text-[#1A1A2E] block mb-1">الاسم الكامل *</label>
+                  <input
+                    type="text"
+                    value={empName}
+                    onChange={(e) => setEmpName(e.target.value)}
+                    placeholder="اسم الموظف الثلاثي أو الرباعي"
+                    autoComplete="off"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#4A90D9]/30 focus:border-[#4A90D9]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="font-bold text-[#1A1A2E]">رقم الجوال *</label>
+                      <button
+                        type="button"
+                        onClick={handlePickContactClick}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#4A90D9] hover:text-[#3b7dc1] hover:underline cursor-pointer"
+                        title="جلب رقم الهاتف من جهات الاتصال بالجوال"
+                      >
+                        <BookUser className="w-3.5 h-3.5" />
+                        <span>جلب من جهات الاتصال</span>
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={empPhone}
+                      onChange={(e) => setEmpPhone(e.target.value)}
+                      placeholder="05XXXXXXXX"
+                      autoComplete="off"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#4A90D9]/30 focus:border-[#4A90D9]"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-[#1A1A2E] block mb-1">الرقم الوظيفي (تلقائي أو مخصص)</label>
+                    <input
+                      type="text"
+                      value={empCode}
+                      onChange={(e) => setEmpCode(e.target.value)}
+                      placeholder="مثال: EMP-1024"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-xs font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-bold text-[#1A1A2E] block mb-1">الوحدة التنظيمية</label>
+                    <select
+                      value={empUnitId}
+                      onChange={(e) => setEmpUnitId(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-xs font-semibold cursor-pointer"
+                    >
+                      <option value="">بدون وحدة تنظيمية</option>
+                      {orgUnits.map((u) => (
+                        <option key={u.id} value={u.id}>{u.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-bold text-[#1A1A2E] block mb-1">المسمى الوظيفي</label>
+                    <select
+                      value={empJobId}
+                      onChange={(e) => setEmpJobId(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-xs font-semibold cursor-pointer"
+                    >
+                      <option value="">بدون مسمى</option>
+                      {jobPositions.map((j) => (
+                        <option key={j.id} value={j.id}>{j.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="pt-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setEmpModalTab('permissions')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#4A90D9] text-xs font-bold transition-all cursor-pointer"
+                  >
+                    <span>الانتقال لضبط صلاحيات الموظف</span>
+                    <span>←</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2: صلاحيات الموظف */}
+            {empModalTab === 'permissions' && (
+              <div className="space-y-3.5 text-xs">
+                {/* 1. System Role */}
+                <div>
+                  <label className="font-bold text-[#1A1A2E] block mb-1">صلاحية ودور النظام (RBAC)</label>
+                  <select
+                    value={empRole}
+                    onChange={(e) => setEmpRole(e.target.value as UserRole)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-xs font-bold text-[#4A90D9] cursor-pointer"
+                  >
+                    <option value="specialist_employee">أخصائي موظف (فتح تذاكر ومتابعة الأصول)</option>
+                    <option value="support_engineer">مهندس دعم فني (استلام وإصلاح البلاغات)</option>
+                    <option value="network_engineer">مهندس شبكات وبنية تحتية</option>
+                    <option value="approval_authority">سلطة الاعتماد (اعتماد قطع المخزون وإغلاق التذاكر)</option>
+                    <option value="system_admin">مدير النظام (تحكم كامل في الحوكمة والأصول)</option>
+                  </select>
+                </div>
+
+                {/* 2. Allow App Login */}
+                <div className="p-3.5 rounded-2xl bg-white border border-gray-200/90 shadow-xs">
+                  <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={allowAppLogin}
+                      onChange={(e) => setAllowAppLogin(e.target.checked)}
+                      className="w-4 h-4 text-[#4A90D9] rounded border-gray-300 focus:ring-[#4A90D9] cursor-pointer"
+                    />
+                    <span className="font-bold text-xs text-[#1A1A2E] flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-[#4A90D9]" />
+                      <span>السماح للمستخدم بتسجيل الدخول للتطبيق</span>
+                    </span>
+                  </label>
+                </div>
+
+                {/* 3 & 4. Assets Permissions */}
+                {empRole !== 'system_admin' ? (
+                  <div className="p-3.5 rounded-2xl bg-blue-50/80 border border-blue-200/90 space-y-3">
+                    <div className="flex items-center gap-1.5 font-bold text-xs text-[#1A1A2E]">
+                      <ShieldCheck className="w-4 h-4 text-blue-700" />
+                      <span>صلاحيات إدارة الأصول والمعدات</span>
+                    </div>
+
+                    <div className="space-y-2">
+                      {/* Checkbox: Create Assets */}
+                      <label className="flex items-center gap-2.5 p-3 rounded-xl bg-white border border-blue-100 hover:border-blue-300 transition-colors cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={canCreateAssets}
+                          onChange={(e) => setCanCreateAssets(e.target.checked)}
+                          className="w-4 h-4 text-[#4A90D9] rounded border-gray-300 focus:ring-[#4A90D9] cursor-pointer"
+                        />
+                        <span className="font-bold text-xs text-[#1A1A2E]">
+                          صلاحية إضافة أصول
+                        </span>
+                      </label>
+
+                      {/* Checkbox: Edit Existing Assets */}
+                      <label className="flex items-center gap-2.5 p-3 rounded-xl bg-white border border-blue-100 hover:border-blue-300 transition-colors cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={canEditExistingAssets}
+                          onChange={(e) => setCanEditExistingAssets(e.target.checked)}
+                          className="w-4 h-4 text-[#4A90D9] rounded border-gray-300 focus:ring-[#4A90D9] cursor-pointer"
+                        />
+                        <span className="font-bold text-xs text-[#1A1A2E]">
+                          صلاحية تعديل أصول
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-3.5 rounded-2xl bg-purple-50/80 border border-purple-200 text-xs font-bold text-purple-900 flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-purple-700 shrink-0" />
+                    <span>
+                      صلاحية مدير النظام (Admin) تمتلك كافة الصلاحيات على الأصول تلقائياً (إضافة، تعديل، وحذف).
+                    </span>
+                  </div>
+                )}
+
+                {/* 5. Reset PIN / OTP (when editing) */}
+                {editingEmployee && (
+                  <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 space-y-2">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={generateNewPin}
+                        onChange={(e) => setGenerateNewPin(e.target.checked)}
+                        className="w-4 h-4 text-[#4A90D9] cursor-pointer"
+                      />
+                      <span className="font-bold text-amber-900">إعادة تعيين وتوليد رمز دخول جديد (PIN) لهذا الموظف</span>
+                    </label>
+                  </div>
+                )}
+
+                <div className="pt-2 flex justify-start">
+                  <button
+                    type="button"
+                    onClick={() => setEmpModalTab('details')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold transition-all cursor-pointer"
+                  >
+                    <span>→</span>
+                    <span>العودة لتفاصيل الموظف</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* FOOTER ACTIONS */}
             <div className="flex items-center gap-2 pt-3 border-t border-gray-100">
               <button
                 type="submit"
@@ -640,6 +770,215 @@ export const OrgEmployeesView: React.FC = () => {
           </form>
         </div>
       )}
+
+      {/* EMPLOYEE DETAILS MODAL (شاشة تفاصيل الموظف - عرض الرمز بآخر سطر) */}
+      {viewingEmployee && (() => {
+        const viewUser = viewingEmployee.user;
+        const isFirstLogin = viewUser ? (viewUser.is_first_login !== false && !viewUser.otp_used) : true;
+        const otp = viewUser?.otp_code || viewUser?.setup_code_hash || '----';
+        const isLoginAllowed = viewingEmployee.allow_app_login ?? viewUser?.allow_app_login ?? true;
+        const assignedAssets = assets.filter((a) => a.assigned_employee_id === viewingEmployee.id);
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-md flex items-center justify-center p-4">
+            <div className="glass-card-t1 rounded-3xl max-w-lg w-full p-6 sm:p-7 space-y-4 border border-white shadow-2xl max-h-[90vh] overflow-y-auto">
+              {/* Header */}
+              <div className="flex items-center justify-between border-b pb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-2xl bg-blue-50 text-[#4A90D9] flex items-center justify-center font-bold">
+                    <User className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-[#1A1A2E]">تفاصيل الموظف</h3>
+                    <p className="text-[11px] text-[#4A4A5A]">بيانات الملف الشخصي والصلاحيات والعهد</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewingEmployee(null)}
+                  className="w-8 h-8 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Basic Profile Card */}
+              <div className="p-4 rounded-2xl bg-white border border-gray-200/80 shadow-xs space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-[#4A90D9] to-blue-600 text-white flex items-center justify-center font-bold text-base shadow-sm">
+                      {viewingEmployee.full_name.charAt(0)}
+                    </div>
+                    <div>
+                      <h4 className="font-extrabold text-sm text-[#1A1A2E]">{viewingEmployee.full_name}</h4>
+                      <span className="font-mono text-xs text-[#4A90D9] bg-blue-50 px-2 py-0.5 rounded font-bold">
+                        {viewingEmployee.employee_code}
+                      </span>
+                    </div>
+                  </div>
+                  {getRoleBadge(viewUser?.role)}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-gray-100 text-xs">
+                  <div className="flex items-center gap-2 text-[#4A4A5A]">
+                    <Phone className="w-3.5 h-3.5 text-[#4A90D9]" />
+                    <span className="font-bold text-[#1A1A2E]">رقم الجوال:</span>
+                    <span className="font-mono text-xs">{viewingEmployee.phone_number || 'غير متوفر'}</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[#4A4A5A]">
+                    <Briefcase className="w-3.5 h-3.5 text-[#4A90D9]" />
+                    <span className="font-bold text-[#1A1A2E]">المسمى:</span>
+                    <span>{viewingEmployee.position?.name || 'غير محدد'}</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[#4A4A5A]">
+                    <Building2 className="w-3.5 h-3.5 text-[#4A90D9]" />
+                    <span className="font-bold text-[#1A1A2E]">الوحدة التنظيمية:</span>
+                    <span>{viewingEmployee.unit?.name || 'بدون وحدة'}</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[#4A4A5A]">
+                    <Lock className="w-3.5 h-3.5 text-[#4A90D9]" />
+                    <span className="font-bold text-[#1A1A2E]">حالة الحساب:</span>
+                    <span className={isFirstLogin ? 'text-amber-700 font-bold' : 'text-emerald-700 font-bold'}>
+                      {isFirstLogin ? 'بانتظار تسجيل الدخول الأول' : 'تم تفعيل الحساب'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Permissions Summary Card */}
+              <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-2.5 text-xs">
+                <div className="flex items-center gap-2 font-bold text-[#1A1A2E]">
+                  <ShieldCheck className="w-4 h-4 text-[#4A90D9]" />
+                  <span>الصلاحيات وأذونات النظام:</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  <div className="p-2.5 rounded-xl bg-white border border-gray-200 flex items-center justify-between">
+                    <span className="font-bold text-[#1A1A2E]">تسجيل الدخول للتطبيق:</span>
+                    {isLoginAllowed ? (
+                      <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px]">مسموح ✓</span>
+                    ) : (
+                      <span className="font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded text-[11px]">معطل ✕</span>
+                    )}
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white border border-gray-200 flex items-center justify-between">
+                    <span className="font-bold text-[#1A1A2E]">صلاحية إضافة أصول:</span>
+                    {viewUser?.can_create_assets || viewUser?.role === 'system_admin' ? (
+                      <span className="font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded text-[11px]">ممنوحة ✓</span>
+                    ) : (
+                      <span className="font-bold text-gray-500 bg-gray-100 px-2 py-0.5 rounded text-[11px]">غير ممنوحة</span>
+                    )}
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white border border-gray-200 flex items-center justify-between">
+                    <span className="font-bold text-[#1A1A2E]">صلاحية تعديل أصول:</span>
+                    {viewUser?.can_edit_existing_assets || viewUser?.role === 'system_admin' ? (
+                      <span className="font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded text-[11px]">ممنوحة ✓</span>
+                    ) : (
+                      <span className="font-bold text-gray-500 bg-gray-100 px-2 py-0.5 rounded text-[11px]">غير ممنوحة</span>
+                    )}
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white border border-gray-200 flex items-center justify-between">
+                    <span className="font-bold text-[#1A1A2E]">الأصول في العهدة:</span>
+                    <span className="font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded text-[11px]">
+                      {assignedAssets.length} أصل
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Custody Assets details if any */}
+              {assignedAssets.length > 0 && (
+                <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 space-y-2 text-xs">
+                  <span className="font-bold text-[#1A1A2E] block">الأصول المسجلة بعهدة هذا الموظف:</span>
+                  <div className="space-y-1.5 max-h-28 overflow-y-auto pr-1">
+                    {assignedAssets.map((asset) => (
+                      <div key={asset.id} className="p-2 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-between text-xs">
+                        <span className="font-bold text-[#1A1A2E]">{asset.display_name}</span>
+                        <span className="font-mono text-[10px] text-gray-500">{asset.asset_tag}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* LAST LINE (باخر سطر): OTP DISPLAY FOR SYSTEM ADMIN */}
+              {currentUser?.role === 'system_admin' && (
+                <div className="pt-3 border-t border-gray-200">
+                  <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/90 flex flex-col gap-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-xs text-[#1A1A2E] flex items-center gap-1.5">
+                        <KeyRound className="w-3.5 h-3.5 text-amber-700" />
+                        <span>رمز التحقق (OTP) للموظف:</span>
+                      </span>
+                      {isFirstLogin ? (
+                        <span className="text-[10px] font-bold text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded-full border border-amber-200">
+                          صالح للدخول الأول
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {!viewUser ? (
+                      <span className="text-xs text-gray-400">لا يوجد حساب مرتبط</span>
+                    ) : isFirstLogin ? (
+                      /* User hasn't logged in yet: display **** with eye button to toggle */
+                      <div className="flex items-center justify-between bg-white border border-amber-200 px-3 py-2 rounded-xl shadow-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-sm font-black text-amber-900 tracking-widest">
+                            {isDetailsOtpRevealed ? otp : '****'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setIsDetailsOtpRevealed(!isDetailsOtpRevealed)}
+                            className="text-amber-700 hover:text-amber-950 p-1 rounded-lg hover:bg-amber-100/60 transition-colors cursor-pointer"
+                            title={isDetailsOtpRevealed ? 'إخفاء الرمز' : 'إظهار الرمز'}
+                          >
+                            {isDetailsOtpRevealed ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                        <span className="text-[11px] text-amber-700 font-semibold">
+                          رمز OTP لمرة واحدة
+                        </span>
+                      </div>
+                    ) : (
+                      /* User has already logged in: display in red with notice underneath */
+                      <div className="p-2.5 rounded-xl bg-white border border-red-200">
+                        <span className="font-mono text-xs font-black text-red-600">
+                          {otp}
+                        </span>
+                        <p className="text-[11px] text-red-600 font-bold leading-tight mt-1">
+                          (تم تسجيل الدخول عبر هذا الرمز ولم يعد صالحا للاستخدام لمرة اخرى)
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Actions Footer */}
+              <div className="flex items-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const emp = viewingEmployee;
+                    setViewingEmployee(null);
+                    openEditEmployee(emp);
+                  }}
+                  className="flex-1 py-2.5 rounded-xl bg-[#4A90D9] text-white text-xs font-bold hover:bg-[#3b7dc1] flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+                >
+                  <Edit2 className="w-3.5 h-3.5" />
+                  <span>تعديل بيانات وصلاحيات الموظف</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewingEmployee(null)}
+                  className="px-4 py-2.5 rounded-xl bg-gray-100 text-gray-700 text-xs font-bold hover:bg-gray-200 cursor-pointer"
+                >
+                  إغلاق
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Permission prompt for mobile contacts */}
       {showPermissionPrompt && (
