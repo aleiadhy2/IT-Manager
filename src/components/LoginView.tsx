@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   Eye,
   EyeOff,
-  UserCheck,
   ArrowRight,
   ShieldAlert,
 } from 'lucide-react';
@@ -239,7 +238,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       {/* Completely Fixed Background Image Layer with Subtle Blur */}
       <div
         className="fixed inset-0 bg-cover bg-center bg-no-repeat blur-[3px] scale-105 z-0 pointer-events-none"
-        style={{ backgroundImage: "url('/assets/aistudio/images_ae9481d1.jpeg')" }}
+        style={{ backgroundImage: "url('/assets/aistudio/A-Strong-Network-Is-The-Backbone-Of-Your-Business_d4efb772.webp')" }}
       />
       {/* Dark Contrast Overlay Scrim for high legibility */}
       <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-[1px] z-0 pointer-events-none" />
@@ -273,19 +272,25 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         </div>
       )}
 
-      {/* Scrollable Overlay Wrapper containing Floating Login Card */}
-      <div className="relative z-10 min-h-screen w-full flex items-center justify-center p-4">
-        {/* Floating Login Card - Moves smoothly upwards when focused/keyboard active */}
-        <div className="w-full max-w-md bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl p-6 sm:p-8 border border-white/30 dark:border-slate-800 shadow-2xl transition-all duration-300 ease-out focus-within:-translate-y-12 sm:focus-within:-translate-y-16">
+      {/* Scrollable Overlay Wrapper containing Title + Floating Box + Footer */}
+      <div className="relative z-10 min-h-screen w-full flex flex-col items-center justify-center p-4 py-8">
+        
+        {/* System Title OUTSIDE ABOVE the Floating Box */}
+        <h1 className="text-xl sm:text-2xl md:text-3xl font-black text-white text-center drop-shadow-[0_4px_12px_rgba(0,0,0,0.8)] mb-8 sm:mb-10 tracking-wide px-4 leading-relaxed">
+          نظام إدارة عمليات الصيانة والدعم الفني
+        </h1>
+
+        {/* Floating Login Card with Enhanced Depth & Shadow */}
+        <div className="w-full max-w-md bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl p-6 sm:p-8 border border-white/40 dark:border-slate-700/80 shadow-[0_25px_60px_-12px_rgba(0,0,0,0.7),0_12px_24px_-8px_rgba(0,0,0,0.5)] ring-1 ring-black/5 transition-all duration-300 ease-out focus-within:-translate-y-8 sm:focus-within:-translate-y-12">
           
           {/* STEP 1: INITIAL LOGIN */}
           {step === 'credentials' && (
             <div className="space-y-5">
-              {/* Single-line Header Title */}
+              {/* Login Title INSIDE the Floating Card */}
               <div className="text-center pb-2 border-b border-slate-100 dark:border-slate-800">
-                <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                  نظام إدارة عمليات الصيانة والدعم الفني
-                </h1>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  تسجيل الدخول
+                </h2>
               </div>
 
               {/* Error Message */}
@@ -389,9 +394,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           {step === 'create_password' && activeEmp && (
             <div className="space-y-5 animate-in slide-in-from-left duration-200">
               <div className="text-center pb-2 border-b border-slate-100 dark:border-slate-800">
-                <h1 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   إضافة كلمة المرور لحساب {activeEmp.full_name}
-                </h1>
+                </h2>
               </div>
 
               {/* Error Message */}
@@ -486,6 +491,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
             </div>
           )}
 
+        </div>
+
+        {/* Footer BELOW OUTSIDE the Floating Box */}
+        <div className="mt-5 text-center space-y-1 text-slate-200 text-xs font-medium drop-shadow-sm">
+          <p>جميع الحقوق محفوظة للإدارة العامة لتقنية المعلومات</p>
+          <p className="text-slate-300 text-[11px] font-semibold">(المحكمة العليا - عدن)</p>
         </div>
       </div>
     </div>

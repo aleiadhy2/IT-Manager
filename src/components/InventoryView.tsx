@@ -32,9 +32,11 @@ import {
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { InventoryItem, TrackingMode, TransactionType, InvoiceCurrency, InvoiceStatus, InventorySupplyInvoice } from '../types';
+import { useConfirm } from '../context/ConfirmContext';
 
 export const InventoryView: React.FC = () => {
   const currentUser = db.getCurrentUser();
+  const { confirmDialog } = useConfirm();
 
   // Strict RBAC Guard: Inventory & Spare parts management is exclusively for system_admin
   if (currentUser?.role !== 'system_admin') {
@@ -230,12 +232,33 @@ export const InventoryView: React.FC = () => {
   };
 
   const handleDeleteInvoice = (inv: InventorySupplyInvoice) => {
-    try {
-      db.deleteSupplyInvoice(inv.id);
-      setTick((t) => t + 1);
-    } catch (e: any) {
-      console.error('Error deleting invoice:', e);
-    }
+    confirmDialog({
+      title: 'تأكيد حذف فاتورة التوريد',
+      message: `هل أنت متأكد من رغبتك في حذف فاتورة التوريد رقم "${inv.invoice_number}" للمورد "${inv.supplier}"؟\n(ملاحظة: هذا الإجراء لا يمكن التراجع عنه)`,
+      onConfirm: () => {
+        try {
+          db.deleteSupplyInvoice(inv.id);
+          setTick((t) => t + 1);
+        } catch (e: any) {
+          console.error('Error deleting invoice:', e);
+        }
+      },
+    });
+  };
+
+  const handleDeleteInventoryItem = (item: InventoryItem) => {
+    confirmDialog({
+      title: 'تأكيد حذف الصنف المخزني',
+      message: `هل أنت متأكد من رغبتك في حذف الصنف "${item.name_ar}" (رمز SKU: ${item.sku}) من المخزون؟\n(ملاحظة: سيتم الحذف الناعم وحفظ السجل بأمان)`,
+      onConfirm: () => {
+        try {
+          db.deleteInventoryItem(item.id);
+          setTick((t) => t + 1);
+        } catch (e: any) {
+          console.error('Error deleting item:', e);
+        }
+      },
+    });
   };
 
   // New/Edit Item form state
@@ -473,46 +496,32 @@ export const InventoryView: React.FC = () => {
               <table className="w-full text-right text-xs">
                 <thead>
                   <tr className="bg-white/80 border-b border-gray-200/60 text-[#8E8E93] font-bold">
-                    <th className="p-4">الصنف ورمز SKU</th>
-                    <th className="p-4">التصنيف والنوع</th>
+                    <th className="p-4 min-w-[280px] sm:w-1/2">الصنف والتصنيف والنوع</th>
                     <th className="p-4">الرصيد الفعلي (On-Hand)</th>
-                    <th className="p-4">المحجوز لتذاكر (Reserved)</th>
-                    <th className="p-4">المتاح الفعلي للصرف</th>
-                    <th className="p-4">الحد الأدنى</th>
                     <th className="p-4 text-center">إجراءات</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100/60 font-medium">
                   {filteredItems.map((item) => {
                     const onHand = item.balance?.onHand || 0;
-                    const reserved = item.balance?.reserved || 0;
-                    const available = onHand - reserved;
                     const isLow = onHand <= item.minimum_stock;
 
                     return (
                       <tr key={item.id} className="hover:bg-white/70 transition-colors">
-                        <td className="p-4">
-                          <div className="font-bold text-[#1A1A2E] text-xs sm:text-sm">{item.name_ar}</div>
-                          <div className="font-mono text-[11px] text-[#4A90D9]">{item.sku}</div>
-                        </td>
-                        <td className="p-4">
-                          <span className="text-[#4A4A5A] block">{item.category?.name_ar}</span>
-                          <span className="text-[10px] text-[#8E8E93] bg-gray-100 px-2 py-0.5 rounded-full inline-block mt-0.5">
-                            {item.tracking_mode === 'quantity' ? 'كمي' : item.tracking_mode === 'serialized' ? 'تسلسلي' : 'ترخيص'}
-                          </span>
+                        <td className="p-4 min-w-[280px] sm:w-1/2">
+                          <div className="text-[11px] text-[#8E8E93] font-normal flex items-center gap-1.5 mb-1">
+                            <span>{item.category?.name_ar || 'غير مصنف'}</span>
+                            <span>•</span>
+                            <span className="bg-gray-100/90 text-[#6B7280] px-1.5 py-0.5 rounded text-[10px]">
+                              {item.tracking_mode === 'quantity' ? 'كمي' : item.tracking_mode === 'serialized' ? 'تسلسلي' : 'ترخيص'}
+                            </span>
+                          </div>
+                          <div className="font-extrabold text-[#1A1A2E] text-sm sm:text-base">{item.name_ar}</div>
+                          <div className="font-mono text-[11px] text-[#4A90D9] mt-0.5">{item.sku}</div>
                         </td>
                         <td className="p-4 font-mono font-bold text-sm text-[#1A1A2E] tabular-nums">
-                          {onHand} {item.unit_of_measure}
-                        </td>
-                        <td className="p-4 font-mono font-bold text-sm text-amber-700 tabular-nums">
-                          {reserved} {item.unit_of_measure}
-                        </td>
-                        <td className="p-4 font-mono font-bold text-sm text-emerald-700 tabular-nums">
-                          {available} {item.unit_of_measure}
-                        </td>
-                        <td className="p-4">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono font-bold text-[#4A4A5A]">{item.minimum_stock}</span>
+                          <div className="flex items-center gap-2">
+                            <span>{onHand} {item.unit_of_measure}</span>
                             {isLow && (
                               <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-800">
                                 منخفض!
@@ -553,16 +562,9 @@ export const InventoryView: React.FC = () => {
                               <span>تعديل</span>
                             </button>
                             <button
-                              onClick={() => {
-                                try {
-                                  db.deleteInventoryItem(item.id);
-                                  setTick((t) => t + 1);
-                                } catch (e: any) {
-                                  console.error(e);
-                                }
-                              }}
+                              onClick={() => handleDeleteInventoryItem(item)}
                               className="p-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-600 border border-gray-200 hover:border-rose-200 text-xs shadow-2xs transition-all cursor-pointer"
-                              title="حذف"
+                              title="حذف الصنف"
                             >
                               <Trash2 className="w-3.5 h-3.5 shrink-0" />
                             </button>

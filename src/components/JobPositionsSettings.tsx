@@ -10,8 +10,10 @@ import {
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { JobPosition, JobType } from '../types';
+import { useConfirm } from '../context/ConfirmContext';
 
 export const JobPositionsSettings: React.FC = () => {
+  const { confirmDialog } = useConfirm();
   const currentUser = db.getCurrentUser();
   const jobPositions = db.getJobPositions();
   const orgUnits = db.getOrgUnits();
@@ -70,13 +72,17 @@ export const JobPositionsSettings: React.FC = () => {
   };
 
   const handleDeleteJob = (id: string) => {
-    if (confirm('هل أنت متأكد من حذف هذا المسمى الوظيفي؟')) {
-      try {
-        db.deleteJobPosition(id);
-      } catch (err: any) {
-        alert(err.message || 'خطأ أثناء حذف المسمى الوظيفي');
-      }
-    }
+    confirmDialog({
+      title: 'تأكيد حذف المسمى الوظيفي',
+      message: 'هل أنت متأكد من حذف هذا المسمى الوظيفي؟',
+      onConfirm: () => {
+        try {
+          db.deleteJobPosition(id);
+        } catch (err: any) {
+          console.error('Error deleting job position:', err);
+        }
+      },
+    });
   };
 
   return (

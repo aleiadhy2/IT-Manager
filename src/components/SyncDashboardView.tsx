@@ -28,6 +28,7 @@ import {
   ServerDataPullResult,
   ROLE_LABELS,
 } from '../services/firestoreSync';
+import { useConfirm } from '../context/ConfirmContext';
 
 interface SyncDashboardViewProps {
   onSyncNow: () => void;
@@ -35,6 +36,7 @@ interface SyncDashboardViewProps {
 }
 
 export const SyncDashboardView: React.FC<SyncDashboardViewProps> = ({ onSyncNow, isSyncing }) => {
+  const { confirmDialog } = useConfirm();
   const currentUser = db.getCurrentUser();
   const currentRole = currentUser?.role || 'system_admin';
   const roleLabel = ROLE_LABELS[currentRole] || currentRole;
@@ -140,8 +142,18 @@ export const SyncDashboardView: React.FC<SyncDashboardViewProps> = ({ onSyncNow,
         <div className="flex items-center gap-2">
           {syncStats.synced > 0 && (
             <button
-              onClick={() => db.clearSyncedQueue()}
-              className="px-3.5 py-2.5 rounded-2xl glass-button-t4 text-xs font-semibold text-[#4A4A5A]"
+              onClick={() => {
+                confirmDialog({
+                  title: 'تأكيد تفريغ السجل',
+                  message: 'هل أنت متأكد من تفريغ سجل العمليات المتزامنة والمكتملة؟',
+                  isDanger: false,
+                  confirmText: 'نعم، تفريغ السجل',
+                  onConfirm: () => {
+                    db.clearSyncedQueue();
+                  },
+                });
+              }}
+              className="px-3.5 py-2.5 rounded-2xl glass-button-t4 text-xs font-semibold text-[#4A4A5A] cursor-pointer"
             >
               تنظيف المكتمل
             </button>
@@ -522,11 +534,15 @@ export const SyncDashboardView: React.FC<SyncDashboardViewProps> = ({ onSyncNow,
                           )}
                           <button
                             onClick={() => {
-                              if (confirm('هل أنت متأكد من استبعاد هذه العملية نهائياً من طابور المزامنة؟')) {
-                                db.discardQueueItem(item.id);
-                              }
+                              confirmDialog({
+                                title: 'استبعاد العملية',
+                                message: 'هل أنت متأكد من استبعاد هذه العملية نهائياً من طابور المزامنة؟',
+                                onConfirm: () => {
+                                  db.discardQueueItem(item.id);
+                                },
+                              });
                             }}
-                            className="p-1.5 rounded-lg glass-button-t4 text-rose-500 hover:bg-rose-50"
+                            className="p-1.5 rounded-lg glass-button-t4 text-rose-500 hover:bg-rose-50 cursor-pointer"
                             title="استبعاد"
                           >
                             <Trash2 className="w-3.5 h-3.5" />

@@ -19,8 +19,10 @@ import {
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { ItemCatalog, MasterItemType } from '../types';
+import { useConfirm } from '../context/ConfirmContext';
 
 export const ItemCatalogSettings: React.FC = () => {
+  const { confirmDialog } = useConfirm();
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [showModal, setShowModal] = useState(false);
@@ -189,9 +191,13 @@ export const ItemCatalogSettings: React.FC = () => {
                         </button>
                         <button
                           onClick={() => {
-                            if (confirm(`هل أنت متأكد من حذف القطعة "${item.name}"؟`)) {
-                              db.deleteItemCatalog(item.id);
-                            }
+                            confirmDialog({
+                              title: 'تأكيد حذف القطعة',
+                              message: `هل أنت متأكد من حذف القطعة "${item.name}"؟`,
+                              onConfirm: () => {
+                                db.deleteItemCatalog(item.id);
+                              },
+                            });
                           }}
                           className="p-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-500 border border-gray-200 hover:border-rose-200 shadow-sm transition-all cursor-pointer"
                         >

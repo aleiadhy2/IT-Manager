@@ -11,8 +11,10 @@ import {
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { OrganizationalUnit, UnitType } from '../types';
+import { useConfirm } from '../context/ConfirmContext';
 
 export const OrgStructureSettings: React.FC = () => {
+  const { confirmDialog } = useConfirm();
   const currentUser = db.getCurrentUser();
   const orgUnits = db.getOrgUnits();
 
@@ -93,13 +95,17 @@ export const OrgStructureSettings: React.FC = () => {
   };
 
   const handleDeleteUnit = (id: string) => {
-    if (confirm('هل أنت متأكد من حذف هذه الوحدة التنظيمية؟ سيتم إزالتها من سجل الهيكل.')) {
-      try {
-        db.deleteOrgUnit(id);
-      } catch (err: any) {
-        alert(err.message || 'خطأ أثناء حذف الوحدة التنظيمية');
-      }
-    }
+    confirmDialog({
+      title: 'تأكيد حذف الوحدة التنظيمية',
+      message: 'هل أنت متأكد من حذف هذه الوحدة التنظيمية؟ سيتم إزالتها من سجل الهيكل.',
+      onConfirm: () => {
+        try {
+          db.deleteOrgUnit(id);
+        } catch (err: any) {
+          console.error('Error deleting org unit:', err);
+        }
+      },
+    });
   };
 
   return (

@@ -20,8 +20,10 @@ import {
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { AssetFieldDataType, AssetType, AssetFieldDefinition, AssetFieldOption } from '../types';
+import { useConfirm } from '../context/ConfirmContext';
 
 export const FormBuilderView: React.FC = () => {
+  const { confirmDialog } = useConfirm();
   const assetTypes = db.getAssetTypes(false);
   const [selectedTypeId, setSelectedTypeId] = useState<string>(assetTypes[0]?.id || '');
   const [showNewTypeModal, setShowNewTypeModal] = useState(false);
@@ -141,22 +143,25 @@ export const FormBuilderView: React.FC = () => {
   const handleDeleteType = () => {
     if (!editingType) return;
     if (currentUser?.role !== 'system_admin') {
-      alert('عذراً، صلاحية حذف أنواع الأصول مقتصرة على مدير النظام فقط');
       return;
     }
-    if (confirm(`هل أنت متأكد من حذف نوع الأصل "${editingType.name_ar}"؟`)) {
-      try {
-        db.deleteAssetType(editingType.id);
-        setShowNewTypeModal(false);
-        setEditingType(null);
-        const remaining = db.getAssetTypes(false);
-        if (remaining.length > 0) {
-          setSelectedTypeId(remaining[0].id);
+    confirmDialog({
+      title: 'تأكيد حذف نوع الأصل',
+      message: `هل أنت متأكد من حذف نوع الأصل "${editingType.name_ar}"؟`,
+      onConfirm: () => {
+        try {
+          db.deleteAssetType(editingType.id);
+          setShowNewTypeModal(false);
+          setEditingType(null);
+          const remaining = db.getAssetTypes(false);
+          if (remaining.length > 0) {
+            setSelectedTypeId(remaining[0].id);
+          }
+        } catch (err: any) {
+          console.error('Error deleting asset type:', err);
         }
-      } catch (err: any) {
-        alert(err.message || 'حدث خطأ أثناء حذف نوع الأصل');
-      }
-    }
+      },
+    });
   };
 
   const openAddField = () => {
@@ -202,18 +207,21 @@ export const FormBuilderView: React.FC = () => {
   const handleDeleteField = () => {
     if (!editingField) return;
     if (currentUser?.role !== 'system_admin') {
-      alert('عذراً، صلاحية حذف الحقول مقتصرة على مدير النظام فقط');
       return;
     }
-    if (confirm(`هل أنت متأكد من حذف الحقل "${editingField.label_ar}" نهائياً من هذا النموذج؟`)) {
-      try {
-        db.deleteFieldDefinition(editingField.id);
-        setShowNewFieldModal(false);
-        setEditingField(null);
-      } catch (err: any) {
-        alert(err.message || 'حدث خطأ أثناء حذف الحقل');
-      }
-    }
+    confirmDialog({
+      title: 'تأكيد حذف الحقل',
+      message: `هل أنت متأكد من حذف الحقل "${editingField.label_ar}" نهائياً من هذا النموذج؟`,
+      onConfirm: () => {
+        try {
+          db.deleteFieldDefinition(editingField.id);
+          setShowNewFieldModal(false);
+          setEditingField(null);
+        } catch (err: any) {
+          console.error('Error deleting field definition:', err);
+        }
+      },
+    });
   };
 
   const handleCreateType = (e: React.FormEvent) => {

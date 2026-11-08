@@ -20,8 +20,10 @@ import {
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { Employee, UserRole } from '../types';
+import { useConfirm } from '../context/ConfirmContext';
 
 export const OrgEmployeesView: React.FC = () => {
+  const { confirmDialog } = useConfirm();
   const currentUser = db.getCurrentUser();
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
@@ -203,21 +205,23 @@ export const OrgEmployeesView: React.FC = () => {
   const handleDeleteEmployee = () => {
     if (!editingEmployee) return;
     if (currentUser?.role !== 'system_admin') {
-      alert('عذراً، صلاحية حذف الموظفين مقتصرة على مدير النظام فقط');
       return;
     }
-    if (confirm(`تأكيد حذف الموظف:\nهل أنت متأكد من رغبتك في حذف الموظف "${editingEmployee.full_name}" وحسابه المرتبط؟\n(ملاحظة: عملية الحذف ناعمة Soft Delete ويمكن استرجاع البيانات لاحقاً)`)) {
-      try {
-        const ok = db.deleteEmployee(editingEmployee.id);
-        if (ok) {
-          alert(`تم حذف الموظف "${editingEmployee.full_name}" وحسابه المرتبط بنجاح (Soft Delete).`);
-          setShowAddEmpModal(false);
-          setEditingEmployee(null);
+    confirmDialog({
+      title: 'تأكيد حذف الموظف',
+      message: `هل أنت متأكد من رغبتك في حذف الموظف "${editingEmployee.full_name}" وحسابه المرتبط؟\n(ملاحظة: عملية الحذف ناعمة Soft Delete ويمكن استرجاع البيانات لاحقاً)`,
+      onConfirm: () => {
+        try {
+          const ok = db.deleteEmployee(editingEmployee.id);
+          if (ok) {
+            setShowAddEmpModal(false);
+            setEditingEmployee(null);
+          }
+        } catch (err: any) {
+          console.error('Error deleting employee:', err);
         }
-      } catch (err: any) {
-        alert(err.message || 'حدث خطأ أثناء حذف الموظف');
-      }
-    }
+      },
+    });
   };
 
   const getRoleBadge = (role?: string) => {
@@ -256,15 +260,13 @@ export const OrgEmployeesView: React.FC = () => {
           {currentUser?.role === 'system_admin' && (
             <button
               onClick={() => {
-                if (confirm('هل تريد البحث عن كافة سجلات الموظفين المكررة وحذفها نهائياً (Hard Delete) إن لم تكن مرتبطة بأي تذكرة صيانة؟')) {
-                  const res = db.hardDeleteUnlinkedDuplicateEmployees();
-                  alert(
-                    `نتيجة التنظيف والحذف النهائي:\n` +
-                    `- تم حذف ${res.removedEmployeesCount} سجل موظف مكرر نهائياً.\n` +
-                    `- تم حذف ${res.removedUsersCount} حساب مستخدم مكرر نهائياً.\n\n` +
-                    (res.details.length > 0 ? res.details.join('\n') : 'لا توجد سجلات مكررة غير مرتبطة بتذاكر.')
-                  );
-                }
+                confirmDialog({
+                  title: 'حذف المكررين غير المرتبطين',
+                  message: 'هل تريد البحث عن كافة سجلات الموظفين المكررة وحذفها نهائياً (Hard Delete) إن لم تكن مرتبطة بأي تذكرة صيانة؟',
+                  onConfirm: () => {
+                    db.hardDeleteUnlinkedDuplicateEmployees();
+                  },
+                });
               }}
               className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-all active:scale-95 cursor-pointer"
               title="البحث عن الموظفين المكررين وحذف السجلات غير المرتبطة بتذاكر حذفاً نهائياً"
@@ -416,16 +418,17 @@ export const OrgEmployeesView: React.FC = () => {
                         {currentUser?.role === 'system_admin' && (
                           <button
                             onClick={() => {
-                              if (confirm(`تأكيد حذف الموظف:\nهل أنت متأكد من رغبتك في حذف الموظف "${emp.full_name}" وحسابه المرتبط؟\n(ملاحظة: عملية الحذف ناعمة Soft Delete ويمكن استرجاع البيانات لاحقاً)`)) {
-                                try {
-                                  const ok = db.deleteEmployee(emp.id);
-                                  if (ok) {
-                                    alert(`تم حذف الموظف "${emp.full_name}" وحسابه المرتبط بنجاح (Soft Delete).`);
+                              confirmDialog({
+                                title: 'تأكيد حذف الموظف',
+                                message: `هل أنت متأكد من رغبتك في حذف الموظف "${emp.full_name}" وحسابه المرتبط؟\n(ملاحظة: عملية الحذف ناعمة Soft Delete ويمكن استرجاع البيانات لاحقاً)`,
+                                onConfirm: () => {
+                                  try {
+                                    db.deleteEmployee(emp.id);
+                                  } catch (err: any) {
+                                    console.error('Error deleting employee:', err);
                                   }
-                                } catch (err: any) {
-                                  alert(err.message || 'حدث خطأ أثناء عملية حذف الموظف');
-                                }
-                              }
+                                },
+                              });
                             }}
                             title="حذف الموظف"
                             className="p-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-500 border border-gray-200 hover:border-rose-200 shadow-sm transition-all active:scale-95 cursor-pointer"

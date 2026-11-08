@@ -25,10 +25,12 @@ import {
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { Asset, AssetFieldDefinition, AssetStatus } from '../types';
+import { useConfirm } from '../context/ConfirmContext';
 
 interface AssetsViewProps {}
 
 export const AssetsView: React.FC<AssetsViewProps> = () => {
+  const { confirmDialog } = useConfirm();
   const [selectedTypeId, setSelectedTypeId] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -210,18 +212,21 @@ export const AssetsView: React.FC<AssetsViewProps> = () => {
   const handleDeleteAsset = () => {
     if (!editingAsset) return;
     if (currentUser?.role !== 'system_admin') {
-      alert('عذراً، صلاحية حذف الأصول مقتصرة على مدير النظام فقط');
       return;
     }
-    if (confirm(`هل أنت متأكد من رغبتك في حذف الأصل "${editingAsset.display_name}" (${editingAsset.asset_tag}) نهائياً؟`)) {
-      try {
-        db.deleteAsset(editingAsset.id);
-        setShowAddModal(false);
-        setEditingAsset(null);
-      } catch (err: any) {
-        alert(err.message || 'حدث خطأ أثناء حذف الأصل');
-      }
-    }
+    confirmDialog({
+      title: 'تأكيد حذف الأصل',
+      message: `هل أنت متأكد من رغبتك في حذف الأصل "${editingAsset.display_name}" (${editingAsset.asset_tag}) نهائياً؟`,
+      onConfirm: () => {
+        try {
+          db.deleteAsset(editingAsset.id);
+          setShowAddModal(false);
+          setEditingAsset(null);
+        } catch (err: any) {
+          console.error('Error deleting asset:', err);
+        }
+      },
+    });
   };
 
   const getAssetIcon = (iconKey: string) => {
@@ -1018,10 +1023,14 @@ export const AssetsView: React.FC<AssetsViewProps> = () => {
                 {isAdmin && (
                   <button
                     onClick={() => {
-                      if (confirm('هل أنت متأكد من حذف هذا الأصل نهائياً؟')) {
-                        db.deleteAsset(viewDetailsAsset.id);
-                        setViewDetailsAsset(null);
-                      }
+                      confirmDialog({
+                        title: 'تأكيد حذف الأصل',
+                        message: `هل أنت متأكد من حذف الأصل "${viewDetailsAsset.display_name}" نهائياً؟`,
+                        onConfirm: () => {
+                          db.deleteAsset(viewDetailsAsset.id);
+                          setViewDetailsAsset(null);
+                        },
+                      });
                     }}
                     className="px-3 py-1.5 rounded-xl glass-button-t4 text-xs font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
                   >

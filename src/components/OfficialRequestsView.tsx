@@ -21,8 +21,10 @@ import {
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { OfficialRequest, OfficialRequestStatus, OfficialRequestType, Employee } from '../types';
+import { useConfirm } from '../context/ConfirmContext';
 
 export const OfficialRequestsView: React.FC = () => {
+  const { confirmDialog } = useConfirm();
   const currentUser = db.getCurrentUser();
   const employees = db.getEmployees();
   const masterItems = db.getItemCatalogs().filter((i) => i.is_active);
@@ -135,12 +137,18 @@ export const OfficialRequestsView: React.FC = () => {
     setShowModal(true);
   };
 
-  const handleDeleteRequest = (id: string) => {
-    try {
-      db.deleteOfficialRequest(id);
-    } catch (e: any) {
-      console.error('Error deleting request:', e);
-    }
+  const handleDeleteRequest = (req: OfficialRequest) => {
+    confirmDialog({
+      title: 'تأكيد حذف الطلب الرسمي',
+      message: `هل أنت متأكد من رغبتك في حذف الطلب رقم "${req.request_number}" من نوع (${req.request_type})؟\n(ملاحظة: هذا الإجراء لا يمكن التراجع عنه)`,
+      onConfirm: () => {
+        try {
+          db.deleteOfficialRequest(req.id);
+        } catch (e: any) {
+          console.error('Error deleting request:', e);
+        }
+      },
+    });
   };
 
   const getStatusBadge = (status: OfficialRequestStatus) => {
@@ -283,7 +291,7 @@ export const OfficialRequestsView: React.FC = () => {
                             <span>تعديل</span>
                           </button>
                           <button
-                            onClick={() => handleDeleteRequest(req.id)}
+                            onClick={() => handleDeleteRequest(req)}
                             className="p-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-500 border border-gray-200 hover:border-rose-200 shadow-sm transition-all cursor-pointer"
                             title="حذف"
                           >

@@ -39,6 +39,7 @@ import {
 import { db } from '../data/localDb';
 import { MaintenanceTicket, TicketPriority, TicketStatus } from '../types';
 import { PrintablePartsRequestModal } from './PrintablePartsRequestModal';
+import { useConfirm } from '../context/ConfirmContext';
 
 const getCategoryStyle = (category?: string | null) => {
   const cat = category || '';
@@ -168,6 +169,7 @@ interface TicketsViewProps {
 }
 
 export const TicketsView: React.FC<TicketsViewProps> = () => {
+  const { confirmDialog } = useConfirm();
   // DB revision trigger for real-time reactivity
   const [dbRevision, setDbRevision] = useState(0);
 
@@ -461,16 +463,20 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
   };
 
   const handleDeleteTicket = (id: string) => {
-    if (confirm('هل أنت متأكد من حذف هذه التذكرة نهائياً؟')) {
-      try {
-        db.deleteTicket(id);
-        if (selectedTicket && selectedTicket.id === id) {
-          setSelectedTicket(null);
+    confirmDialog({
+      title: 'تأكيد حذف التذكرة',
+      message: 'هل أنت متأكد من حذف هذه التذكرة نهائياً؟',
+      onConfirm: () => {
+        try {
+          db.deleteTicket(id);
+          if (selectedTicket && selectedTicket.id === id) {
+            setSelectedTicket(null);
+          }
+        } catch (err: any) {
+          console.error('Error deleting ticket:', err);
         }
-      } catch (err: any) {
-        alert(err.message || 'خطأ أثناء حذف التذكرة');
-      }
-    }
+      },
+    });
   };
 
   const handleTransition = (
@@ -1414,11 +1420,15 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                     {userRole === 'system_admin' && (
                       <button
                         onClick={() => {
-                          if (confirm(`هل أنت متأكد من إلغاء التذكرة (${selectedTicket.ticket_number})؟`)) {
-                            handleTransition('cancel');
-                          }
+                          confirmDialog({
+                            title: 'تأكيد إلغاء التذكرة',
+                            message: `هل أنت متأكد من إلغاء التذكرة (${selectedTicket.ticket_number})؟`,
+                            onConfirm: () => {
+                              handleTransition('cancel');
+                            },
+                          });
                         }}
-                        className="w-full sm:w-auto px-4 py-2.5 rounded-xl glass-button-t4 text-rose-700 text-xs font-bold active:scale-95 transition-all"
+                        className="w-full sm:w-auto px-4 py-2.5 rounded-xl glass-button-t4 text-rose-700 text-xs font-bold active:scale-95 transition-all cursor-pointer"
                       >
                         إلغاء التذكرة
                       </button>
@@ -1999,15 +2009,15 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                       <button
                         type="button"
                         onClick={() => {
-                          if (
-                            confirm(
-                              `هل أنت متأكد من رغبتك في إلغاء العملية (${selectedTicket.ticket_number}) مباشرة؟ سيتم إيقافها وإلغاء حجز القطع فوراً.`
-                            )
-                          ) {
-                            handleTransition('cancel');
-                          }
+                          confirmDialog({
+                            title: 'إلغاء العملية مباشرة',
+                            message: `هل أنت متأكد من رغبتك في إلغاء العملية (${selectedTicket.ticket_number}) مباشرة؟ سيتم إيقافها وإلغاء حجز القطع فوراً.`,
+                            onConfirm: () => {
+                              handleTransition('cancel');
+                            },
+                          });
                         }}
-                        className="shrink-0 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold active:scale-95 transition-all shadow-xs flex items-center justify-center gap-1.5"
+                        className="shrink-0 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold active:scale-95 transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <XCircle className="w-4 h-4" />
                         <span>إلغاء العملية مباشرة</span>
