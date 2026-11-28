@@ -9,7 +9,11 @@ export default defineConfig(() => {
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
+        canvg: path.resolve(__dirname, 'src/utils/empty.ts'),
       },
+    },
+    optimizeDeps: {
+      exclude: ['jspdf'],
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

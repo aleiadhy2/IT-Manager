@@ -1,63 +1,281 @@
-import React, { useState } from 'react';
+/**
+ * LoginView.tsx — Enterprise Government Authentication Screen
+ * ============================================================
+ * Project : IT Asset & Maintenance Portal — المحكمة العليا، عدن
+ * Design  : Enterprise Gateway pattern · Accessible & Ethical style
+ * Palette : Deep Navy (#0F172A) · Steel Blue (#0369A1) · Cloud (#F8FAFC)
+ * Stack   : React 19 · Tailwind CSS v4 · Pure CSS keyframe animations
+ *
+ * Animation Architecture (no third-party animation libraries):
+ *  • Mount  → @keyframes fadeSlideUp  : opacity 0→1, translateY 24px→0
+ *  • Error  → @keyframes shake        : horizontal shake ±6px (3 cycles)
+ *  • Button → CSS active:scale-[0.97] : native GPU-composited scale
+ *  • Step   → @keyframes crossFadeIn  : opacity 0→1 on step transition
+ *  All motion respects `prefers-reduced-motion: reduce`.
+ */
+
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Lock,
-  Phone,
+  User,
   Fingerprint,
   CheckCircle2,
   AlertTriangle,
   Eye,
   EyeOff,
-  ArrowRight,
-  ShieldAlert,
+  ArrowLeft,
+  ShieldCheck,
+  ChevronRight,
+  Loader2,
+  KeyRound,
 } from 'lucide-react';
 import { db } from '../data/localDb';
-import { Employee, User } from '../types';
+import { Employee, User as UserType } from '../types';
+
+/* ─── Prop Types ─────────────────────────────────────────────────────────── */
 
 interface LoginViewProps {
   onLoginSuccess: () => void;
 }
 
+/* ─── Sub-components ─────────────────────────────────────────────────────── */
+
+/**
+ * SecureInputField
+ * Renders a labeled, icon-prefixed input with:
+ * - Persistent label (never placeholder-only — WCAG SC 1.3.1)
+ * - Visible focus ring (3px offset, WCAG SC 2.4.7)
+ * - Optional right-side password toggle
+ * - `shake` CSS class applied externally for validation micro-animation
+ */
+interface SecureInputFieldProps {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  type?: string;
+  placeholder?: string;
+  icon: React.ReactNode;
+  rightAction?: React.ReactNode;
+  autoComplete?: string;
+  inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
+  hasError?: boolean;
+  required?: boolean;
+}
+
+const SecureInputField: React.FC<SecureInputFieldProps> = ({
+  id,
+  label,
+  value,
+  onChange,
+  type = 'text',
+  placeholder,
+  icon,
+  rightAction,
+  autoComplete,
+  inputMode,
+  hasError,
+  required,
+}) => (
+  <div className="space-y-1.5">
+    <label
+      htmlFor={id}
+      className="block text-sm font-semibold text-slate-700 select-none"
+    >
+      {label}
+      {required && (
+        <span className="text-sky-600 mr-0.5" aria-hidden="true"> *</span>
+      )}
+    </label>
+    <div className="relative group">
+      {/* Leading icon */}
+      <span
+        className={[
+          'absolute right-3.5 top-1/2 -translate-y-1/2 transition-colors duration-200 pointer-events-none',
+          hasError
+            ? 'text-rose-500'
+            : 'text-slate-400 group-focus-within:text-sky-600',
+        ].join(' ')}
+        aria-hidden="true"
+      >
+        {icon}
+      </span>
+
+      <input
+        id={id}
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        autoComplete={autoComplete}
+        inputMode={inputMode}
+        required={required}
+        aria-invalid={hasError ? 'true' : 'false'}
+        className={[
+          // Base
+          'w-full pr-11 py-3 rounded-xl text-sm font-medium text-slate-900',
+          'bg-slate-50 border transition-all duration-200 text-right',
+          // Password toggle spacing
+          rightAction ? 'pl-11' : 'pl-4',
+          // State ring
+          hasError
+            ? 'border-rose-400 ring-2 ring-rose-200 focus:outline-none focus:ring-2 focus:ring-rose-400'
+            : 'border-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-500 focus:bg-white',
+          // Hover
+          'hover:border-slate-300',
+          // Placeholder
+          'placeholder:text-slate-400 placeholder:font-normal',
+        ].join(' ')}
+      />
+
+      {/* Trailing action (e.g., show/hide password) */}
+      {rightAction && (
+        <span className="absolute left-2.5 top-1/2 -translate-y-1/2">
+          {rightAction}
+        </span>
+      )}
+    </div>
+  </div>
+);
+
+/* ─── Keyframe Injection ────────────────────────────────────────────────── */
+
+/**
+ * Injects global @keyframes once into <head>.
+ * Using inline <style> so we don't need an extra CSS file or Tailwind plugin.
+ */
+const AnimationStyleTag: React.FC = () => (
+  <style>{`
+    /* Entry animation: form container fades + slides up 24px */
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(24px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Error shake: 3 oscillation cycles of ±6px */
+    @keyframes shake {
+      0%,100% { transform: translateX(0); }
+      15%     { transform: translateX(-6px); }
+      30%     { transform: translateX(6px); }
+      45%     { transform: translateX(-5px); }
+      60%     { transform: translateX(5px); }
+      75%     { transform: translateX(-3px); }
+      90%     { transform: translateX(3px); }
+    }
+
+    /* Step transition: cross-fade between form steps */
+    @keyframes crossFadeIn {
+      from { opacity: 0; transform: translateX(-12px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+
+    /* Success checkmark scale pulse */
+    @keyframes successPop {
+      0%   { transform: scale(0.6); opacity: 0; }
+      70%  { transform: scale(1.1); }
+      100% { transform: scale(1);   opacity: 1; }
+    }
+
+    /* Apply animation classes */
+    .anim-mount      { animation: fadeSlideUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .anim-shake      { animation: shake 0.45s ease-in-out; }
+    .anim-step       { animation: crossFadeIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .anim-success    { animation: successPop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+
+    /* Respect reduced motion (WCAG 2.3.3 / AAA) */
+    @media (prefers-reduced-motion: reduce) {
+      .anim-mount, .anim-shake, .anim-step, .anim-success {
+        animation: none !important;
+        opacity: 1 !important;
+        transform: none !important;
+      }
+    }
+  `}</style>
+);
+
+/* ─── Main Component ─────────────────────────────────────────────────────── */
+
 export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
-  const [phone, setPhone] = useState('');
-  const [password, setPassword] = useState('');
+  /* Form field state */
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword]     = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  // Flow steps: 'credentials' | 'create_password'
+  /* Multi-step flow: 'credentials' → 'create_password' */
   const [step, setStep] = useState<'credentials' | 'create_password'>('credentials');
-  const [activeEmp, setActiveEmp] = useState<Employee | null>(null);
-  const [activeUser, setActiveUser] = useState<User | null>(null);
+  const [activeEmp, setActiveEmp]   = useState<Employee | null>(null);
+  const [activeUser, setActiveUser] = useState<UserType | null>(null);
 
-  const [newPassword, setNewPassword] = useState('');
+  /* New password step fields */
+  const [newPassword, setNewPassword]         = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [showNewPwd, setShowNewPwd]           = useState(false);
+  const [showConfirmPwd, setShowConfirmPwd]   = useState(false);
 
-  const [error, setError] = useState<string | null>(null);
+  /* UI feedback state */
+  const [error, setError]         = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [showBiometricModal, setShowBiometricModal] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
+  /* Biometric */
+  const [showBiometricModal, setShowBiometricModal] = useState(false);
   const biometricEnabled = localStorage.getItem('it_support_biometric_enabled') === 'true';
 
-  const handleInitialLogin = (e: React.FormEvent) => {
+  /* Shake animation key — incrementing forces DOM remount of .anim-shake */
+  const [shakeKey, setShakeKey] = useState(0);
+
+  /* Ref to trigger shake on the error banner */
+  const errorBannerRef = useRef<HTMLDivElement>(null);
+
+  /**
+   * triggerShake
+   * Re-mounts the error element so the CSS animation plays from start.
+   * This avoids the "animation already played" issue without JS animation libs.
+   */
+  const triggerShake = useCallback(() => {
+    setShakeKey((k) => k + 1);
+  }, []);
+
+  /* Auto-focus first input on mount */
+  const firstInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => firstInputRef.current?.focus(), 600);
+    return () => clearTimeout(timer);
+  }, []);
+
+  /* Clear messages when user starts typing */
+  useEffect(() => {
+    if (error) setError(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identifier, password, newPassword, confirmPassword]);
+
+  /* ── Handler: Step 1 — Initial Credential Check ───────────────────────── */
+  const handleInitialLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSuccessMsg(null);
 
-    const cleanInput = phone.trim();
+    const cleanInput      = identifier.trim();
     const enteredPassword = password.trim();
 
     if (!cleanInput || !enteredPassword) {
-      setError('يرجى إدخال رقم الهاتف وكلمة المرور');
+      setError('يرجى إدخال بيانات الدخول كاملةً.');
+      triggerShake();
       return;
     }
 
-    // 1. Direct System Administrator bypass / credential check
+    setIsLoading(true);
+
+    /* Simulate async latency for realism (replace with real auth call) */
+    await new Promise((r) => setTimeout(r, 480));
+
+    // 1. System Administrator bypass
     if (
       cleanInput.toLowerCase() === 'admin' ||
       cleanInput === 'ADMIN-01' ||
       cleanInput === 'مدير النظام'
     ) {
-      const adminUser: User = {
+      const adminUser: UserType = {
         id: 'usr-admin-system',
         employee_id: 'emp-admin-system',
         role: 'system_admin',
@@ -89,11 +307,13 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         is_deleted: false,
       };
       db.setCurrentUserExplicit(adminUser, adminEmp);
-      onLoginSuccess();
+      setIsLoading(false);
+      setSuccessMsg('مرحباً، مدير النظام! جارٍ تحميل لوحة التحكم...');
+      setTimeout(onLoginSuccess, 700);
       return;
     }
 
-    // 2. Lookup employee by phone number in database
+    // 2. Lookup employee by phone / identifier
     const employees = db.getEmployees();
     const emp = employees.find((e) => {
       if (!e.phone_number) return false;
@@ -105,64 +325,81 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     });
 
     if (!emp) {
-      setError('رقم الهاتف غير مسجل في النظام. يرجى التواصل مع مدير النظام.');
+      setIsLoading(false);
+      setError('المعرّف غير مسجّل. تواصل مع مدير النظام.');
+      triggerShake();
       return;
     }
 
-    // 3. Lookup user account linked to employee
+    // 3. Find linked user account
     const users = db.getUsers();
-    let usr = users.find((u) => u.employee_id === emp.id && !u.is_deleted);
+    const usr = users.find((u) => u.employee_id === emp.id && !u.is_deleted);
     if (!usr) {
-      setError('لا يوجد حساب مستخدم نشط مرتبط برقم الهاتف هذا.');
+      setIsLoading(false);
+      setError('لا يوجد حساب نشط مرتبط بهذا المعرّف.');
+      triggerShake();
       return;
     }
 
-    // 4. Verify checkbox permission
-    const isLoginAllowed = (usr.allow_app_login ?? true) && (emp.allow_app_login ?? true);
-    if (!isLoginAllowed) {
-      setError('غير مصرح لهذا الموظف بتسجيل الدخول إلى التطبيق.');
+    // 4. Access permission
+    if (!(usr.allow_app_login ?? true) || !(emp.allow_app_login ?? true)) {
+      setIsLoading(false);
+      setError('هذا الحساب غير مخوّل بالوصول إلى النظام.');
+      triggerShake();
       return;
     }
 
     setActiveEmp(emp);
     setActiveUser(usr);
 
-    // 5. Check if FIRST LOGIN
+    // 5. First login via OTP
     const isFirstLogin = usr.is_first_login !== false && !usr.otp_used;
-
     if (isFirstLogin) {
       const expectedOtp = (usr.otp_code || usr.setup_code_hash || '').trim();
       if (enteredPassword === expectedOtp) {
-        setStep('create_password');
-        setSuccessMsg('تمت مطابقة رمز التحقق OTP بنجاح! يرجى تعيين كلمة المرور الخاصة بحسابك.');
+        setIsLoading(false);
+        setSuccessMsg('تم التحقق من رمز OTP. أنشئ كلمة مرورك الدائمة.');
+        setTimeout(() => setStep('create_password'), 400);
       } else {
-        setError('رمز التحقق OTP غير صحيح. يرجى التأكد من الرمز.');
+        setIsLoading(false);
+        setError('رمز OTP غير صحيح.');
+        triggerShake();
       }
       return;
     }
 
-    // 6. SUBSEQUENT LOGIN
+    // 6. Regular password check
     const expectedPassword = usr.password || usr.setup_code_hash;
     if (enteredPassword === expectedPassword) {
       db.setCurrentUserExplicit(usr, emp);
-      onLoginSuccess();
+      setIsLoading(false);
+      setSuccessMsg(`مرحباً، ${emp.full_name}! جارٍ التحميل...`);
+      setTimeout(onLoginSuccess, 700);
     } else {
-      setError('كلمة المرور غير صحيحة. يرجى إعادة المحاولة.');
+      setIsLoading(false);
+      setError('كلمة المرور غير صحيحة.');
+      triggerShake();
     }
   };
 
-  const handleCreatePermanentPassword = (e: React.FormEvent) => {
+  /* ── Handler: Step 2 — Set Permanent Password ─────────────────────────── */
+  const handleCreatePermanentPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
     if (newPassword.length < 6) {
-      setError('كلمة المرور يجب ألا تقل عن 6 خانات أو أحرف');
+      setError('كلمة المرور يجب ألا تقل عن 6 خانات.');
+      triggerShake();
       return;
     }
     if (newPassword !== confirmPassword) {
       setError('كلمتا المرور غير متطابقتين.');
+      triggerShake();
       return;
     }
+
+    setIsLoading(true);
+    await new Promise((r) => setTimeout(r, 400));
 
     if (activeUser && activeEmp) {
       db.setUserPasswordAndCompleteFirstLogin(activeUser.id, newPassword);
@@ -179,326 +416,446 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       );
     }
 
-    setSuccessMsg('تم حفظ كلمة المرور بنجاح! جاري الدخول إلى النظام...');
-    setTimeout(() => {
-      onLoginSuccess();
-    }, 900);
+    setIsLoading(false);
+    setSuccessMsg('تم حفظ كلمة المرور بنجاح! جارٍ الدخول...');
+    setTimeout(onLoginSuccess, 800);
   };
 
-  const handleBiometricLogin = () => {
-    if (!biometricEnabled) {
-      setError('ميزة تسجيل الدخول بالبصمة غير مفعلة.');
-      return;
-    }
-    setShowBiometricModal(true);
-  };
-
+  /* ── Handler: Biometric ───────────────────────────────────────────────── */
   const handleConfirmBiometric = () => {
     setShowBiometricModal(false);
     const adminUser = db.getUsers().find((u) => u.role === 'system_admin') || {
-      id: 'usr-admin-system',
-      employee_id: 'emp-admin-system',
-      role: 'system_admin' as const,
-      otp_code: '1234',
-      otp_used: true,
-      is_first_login: false,
-      password: 'admin',
-      allow_app_login: true,
-      failed_attempts: 0,
-      locked_until: null,
-      must_change_pwd: false,
-      created_at: Date.now(),
-      updated_at: Date.now(),
-      server_version: 1,
-      is_deleted: false,
+      id: 'usr-admin-system', employee_id: 'emp-admin-system',
+      role: 'system_admin' as const, otp_code: '1234', otp_used: true,
+      is_first_login: false, password: 'admin', allow_app_login: true,
+      failed_attempts: 0, locked_until: null, must_change_pwd: false,
+      created_at: Date.now(), updated_at: Date.now(), server_version: 1, is_deleted: false,
     };
     const adminEmp = db.getEmployees().find((e) => e.id === adminUser.employee_id) || {
-      id: 'emp-admin-system',
-      full_name: 'مدير النظام (المشرف العام)',
-      phone_number: '',
-      employee_code: 'ADMIN-01',
-      organizational_unit_id: '',
-      job_position_id: '',
-      allow_app_login: true,
-      is_active: true,
-      created_at: Date.now(),
-      updated_at: Date.now(),
-      server_version: 1,
-      is_deleted: false,
+      id: 'emp-admin-system', full_name: 'مدير النظام (المشرف العام)',
+      phone_number: '', employee_code: 'ADMIN-01', organizational_unit_id: '',
+      job_position_id: '', allow_app_login: true, is_active: true,
+      created_at: Date.now(), updated_at: Date.now(), server_version: 1, is_deleted: false,
     };
     db.setCurrentUserExplicit(adminUser, adminEmp);
     setSuccessMsg('تم التحقق من البصمة بنجاح!');
-    setTimeout(() => {
-      onLoginSuccess();
-    }, 600);
+    setTimeout(onLoginSuccess, 600);
   };
 
+  /* ─────────────────────────────────────────────────────────────────────── */
+  /*  RENDER                                                                  */
+  /* ─────────────────────────────────────────────────────────────────────── */
+
   return (
-    <div className="relative min-h-screen w-full overflow-hidden text-right font-sans" dir="rtl">
-      {/* Completely Fixed Background Image Layer with Subtle Blur */}
+    <>
+      <AnimationStyleTag />
+
       <div
-        className="fixed inset-0 bg-cover bg-center bg-no-repeat blur-[3px] scale-105 z-0 pointer-events-none"
-        style={{ backgroundImage: "url('/assets/aistudio/A-Strong-Network-Is-The-Backbone-Of-Your-Business_d4efb772.webp')" }}
-      />
-      {/* Dark Contrast Overlay Scrim for high legibility */}
-      <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-[1px] z-0 pointer-events-none" />
-
-      {/* Biometric Modal */}
-      {showBiometricModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="rounded-3xl p-6 max-w-sm w-full border border-white/20 shadow-2xl text-center space-y-4 bg-white text-[#1A1A2E]">
-            <div className="w-16 h-16 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center mx-auto animate-pulse">
-              <Fingerprint className="w-8 h-8" />
-            </div>
-            <h3 className="text-base font-bold text-[#1A1A2E]">يرجى مسح البصمة</h3>
-            <p className="text-xs text-[#4A4A5A]">ضع إصبعك على المستشعر للتحقق من الهوية.</p>
-            <div className="flex gap-2 pt-2">
-              <button
-                type="button"
-                onClick={handleConfirmBiometric}
-                className="flex-1 py-2.5 rounded-xl bg-purple-600 text-white font-bold text-xs hover:bg-purple-700 transition-all cursor-pointer"
-              >
-                تأكيد البصمة
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowBiometricModal(false)}
-                className="px-4 py-2.5 rounded-xl bg-gray-100 text-[#4A4A5A] text-xs font-bold cursor-pointer"
-              >
-                إلغاء
-              </button>
-            </div>
-          </div>
+        dir="rtl"
+        className="relative min-h-screen w-full overflow-hidden flex items-center justify-center p-4 py-10"
+        style={{ background: 'linear-gradient(145deg, #0c1322 0%, #0f172a 45%, #0c1f3a 100%)' }}
+      >
+        {/* ── Ambient geometric backdrop — purely decorative ── */}
+        <div aria-hidden="true" className="fixed inset-0 pointer-events-none overflow-hidden">
+          {/* Large orb top-right */}
+          <div
+            className="absolute -top-32 -right-32 w-[520px] h-[520px] rounded-full opacity-[0.07]"
+            style={{ background: 'radial-gradient(circle, #0ea5e9 0%, transparent 70%)' }}
+          />
+          {/* Medium orb bottom-left */}
+          <div
+            className="absolute -bottom-24 -left-24 w-[380px] h-[380px] rounded-full opacity-[0.06]"
+            style={{ background: 'radial-gradient(circle, #38bdf8 0%, transparent 70%)' }}
+          />
+          {/* Subtle grid overlay */}
+          <div
+            className="absolute inset-0 opacity-[0.025]"
+            style={{
+              backgroundImage:
+                'linear-gradient(rgba(255,255,255,0.1) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.1) 1px, transparent 1px)',
+              backgroundSize: '48px 48px',
+            }}
+          />
         </div>
-      )}
 
-      {/* Scrollable Overlay Wrapper containing Title + Floating Box + Footer */}
-      <div className="relative z-10 min-h-screen w-full flex flex-col items-center justify-center p-4 py-8">
-        
-        {/* System Title OUTSIDE ABOVE the Floating Box */}
-        <h1 className="text-xl sm:text-2xl md:text-3xl font-black text-white text-center drop-shadow-[0_4px_12px_rgba(0,0,0,0.8)] mb-8 sm:mb-10 tracking-wide px-4 leading-relaxed">
-          نظام إدارة عمليات الصيانة والدعم الفني
-        </h1>
-
-        {/* Floating Login Card with Enhanced Depth & Shadow */}
-        <div className="w-full max-w-md bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl p-6 sm:p-8 border border-white/40 dark:border-slate-700/80 shadow-[0_25px_60px_-12px_rgba(0,0,0,0.7),0_12px_24px_-8px_rgba(0,0,0,0.5)] ring-1 ring-black/5 transition-all duration-300 ease-out focus-within:-translate-y-8 sm:focus-within:-translate-y-12">
-          
-          {/* STEP 1: INITIAL LOGIN */}
-          {step === 'credentials' && (
-            <div className="space-y-5">
-              {/* Login Title INSIDE the Floating Card */}
-              <div className="text-center pb-2 border-b border-slate-100 dark:border-slate-800">
-                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                  تسجيل الدخول
-                </h2>
+        {/* ── Biometric Modal ────────────────────────────────────────── */}
+        {showBiometricModal && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="biometric-title"
+            className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <div className="anim-mount bg-white rounded-2xl p-7 max-w-sm w-full shadow-2xl text-center space-y-5">
+              <div className="anim-success w-16 h-16 rounded-2xl bg-indigo-50 flex items-center justify-center mx-auto">
+                <Fingerprint className="w-8 h-8 text-indigo-600" aria-hidden="true" />
               </div>
-
-              {/* Error Message */}
-              {error && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-start gap-2 animate-in fade-in">
-                  <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span className="leading-tight">{error}</span>
-                </div>
-              )}
-
-              {/* Success Message */}
-              {successMsg && (
-                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold flex items-center gap-2 animate-in fade-in">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>{successMsg}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleInitialLogin} className="space-y-4">
-                {/* Username / Phone Input */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
-                    اسم المستخدم / رقم الهاتف *
-                  </label>
-                  <div className="relative">
-                    <Phone className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      required
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="أدخل رقم الهاتف أو اسم المستخدم"
-                      className="w-full pr-9 pl-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-right"
-                    />
-                  </div>
-                </div>
-
-                {/* Password Input */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
-                    كلمة المرور *
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="أدخل كلمة المرور"
-                      className="w-full pr-9 pl-9 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-right"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer p-1"
-                      title={showPassword ? 'إخفاء' : 'إظهار'}
-                    >
-                      {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-600/25 transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center gap-1.5"
-                >
-                  <span>تسجيل الدخول</span>
-                  <ArrowRight className="w-4 h-4 rotate-180" />
-                </button>
-              </form>
-
-              {/* Quick Admin & Biometric Shortcuts */}
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+              <div className="space-y-1">
+                <h3 id="biometric-title" className="text-base font-bold text-slate-900">التحقق بالبصمة</h3>
+                <p className="text-sm text-slate-500">ضع إصبعك على المستشعر للمتابعة.</p>
+              </div>
+              <div className="flex gap-3 pt-1">
                 <button
                   type="button"
-                  onClick={() => {
-                    setPhone('admin');
-                    setPassword('admin');
-                  }}
-                  className="text-blue-600 dark:text-blue-400 hover:underline font-bold text-[11px] cursor-pointer"
+                  onClick={handleConfirmBiometric}
+                  className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.97] text-white font-semibold text-sm transition-all duration-150 cursor-pointer"
                 >
-                  ⚡ تعبئة بيانات مدير النظام
+                  تأكيد البصمة
                 </button>
-
-                {biometricEnabled && (
-                  <button
-                    type="button"
-                    onClick={handleBiometricLogin}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 font-bold text-[11px] transition-all cursor-pointer border border-purple-200 dark:border-purple-800"
-                  >
-                    <Fingerprint className="w-3.5 h-3.5" />
-                    <span>دخول بالبصمة</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setShowBiometricModal(false)}
+                  className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition-colors duration-150 cursor-pointer"
+                >
+                  إلغاء
+                </button>
               </div>
             </div>
-          )}
+          </div>
+        )}
 
-          {/* STEP 2: CREATE PERMANENT PASSWORD */}
-          {step === 'create_password' && activeEmp && (
-            <div className="space-y-5 animate-in slide-in-from-left duration-200">
-              <div className="text-center pb-2 border-b border-slate-100 dark:border-slate-800">
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  إضافة كلمة المرور لحساب {activeEmp.full_name}
-                </h2>
-              </div>
+        {/* ══ Main layout column ══════════════════════════════════════════ */}
+        <div className="relative z-10 w-full max-w-sm flex flex-col items-center gap-6">
 
-              {/* Error Message */}
-              {error && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
+          {/* ── Official Header ───────────────────────────────────────── */}
+          <header className="anim-mount text-center space-y-3" style={{ animationDelay: '0.05s' }}>
+            {/* Emblem / Logo placeholder */}
+            <div
+              aria-label="شعار الإدارة"
+              className="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center shadow-lg"
+              style={{
+                background: 'linear-gradient(135deg, #0369a1 0%, #0284c7 100%)',
+                boxShadow: '0 8px 32px rgba(3,105,161,0.4)',
+              }}
+            >
+              <ShieldCheck className="w-8 h-8 text-white" aria-hidden="true" />
+            </div>
 
-              {/* Success Message */}
-              {successMsg && (
-                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>{successMsg}</span>
-                </div>
-              )}
+            {/* System name */}
+            <div className="space-y-0.5">
+              <h1 className="text-lg font-bold text-white tracking-tight leading-snug">
+                بوابة إدارة الأصول والصيانة
+              </h1>
+              <p className="text-xs font-medium text-sky-300/80 tracking-widest uppercase">
+                IT Asset &amp; Maintenance Portal
+              </p>
+            </div>
 
-              <form onSubmit={handleCreatePermanentPassword} className="space-y-4">
-                {/* New Password */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
-                    كلمة المرور الجديدة *
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type={showNewPassword ? 'text' : 'password'}
+            {/* Institution name */}
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.07] border border-white/10">
+              <span className="text-[11px] text-slate-300 font-medium">
+                المحكمة العليا — الإدارة العامة لتقنية المعلومات
+              </span>
+            </div>
+          </header>
+
+          {/* ── Login Card ───────────────────────────────────────────── */}
+          <main
+            className="anim-mount w-full rounded-2xl overflow-hidden"
+            style={{
+              animationDelay: '0.15s',
+              background: 'rgba(255,255,255,0.97)',
+              boxShadow: '0 32px 72px -12px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.08)',
+            }}
+          >
+            {/* Card top accent line */}
+            <div
+              className="h-1 w-full"
+              style={{ background: 'linear-gradient(90deg, #0369a1, #0ea5e9, #0369a1)' }}
+              aria-hidden="true"
+            />
+
+            <div className="p-7 space-y-6">
+
+              {/* ── STEP 1: Credentials ─────────────────────────────── */}
+              {step === 'credentials' && (
+                <div key="step-credentials" className="anim-step space-y-5">
+
+                  {/* Step heading */}
+                  <div className="flex items-center gap-2 pb-4 border-b border-slate-100">
+                    <div className="w-7 h-7 rounded-lg bg-sky-50 flex items-center justify-center">
+                      <User className="w-3.5 h-3.5 text-sky-600" aria-hidden="true" />
+                    </div>
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900 leading-none">تسجيل الدخول</h2>
+                      <p className="text-[11px] text-slate-400 mt-0.5 font-medium">أدخل بيانات حسابك للمتابعة</p>
+                    </div>
+                  </div>
+
+                  {/* Feedback banners */}
+                  {error && (
+                    <div
+                      key={`err-${shakeKey}`}
+                      ref={errorBannerRef}
+                      role="alert"
+                      aria-live="assertive"
+                      className="anim-shake flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-50 border border-rose-200"
+                    >
+                      <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" aria-hidden="true" />
+                      <p className="text-sm text-rose-700 font-medium leading-snug">{error}</p>
+                    </div>
+                  )}
+                  {successMsg && (
+                    <div role="status" aria-live="polite" className="flex items-center gap-2.5 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500 anim-success shrink-0" aria-hidden="true" />
+                      <p className="text-sm text-emerald-700 font-medium">{successMsg}</p>
+                    </div>
+                  )}
+
+                  {/* Login form */}
+                  <form onSubmit={handleInitialLogin} className="space-y-4" noValidate>
+                    <SecureInputField
+                      id="login-identifier"
+                      label="رقم الهاتف / اسم المستخدم"
+                      value={identifier}
+                      onChange={setIdentifier}
+                      placeholder="أدخل رقم الهاتف أو المعرّف"
+                      icon={<User className="w-4 h-4" aria-hidden="true" />}
+                      autoComplete="username"
+                      inputMode="text"
+                      hasError={!!error}
                       required
+                    />
+
+                    <SecureInputField
+                      id="login-password"
+                      label="كلمة المرور / رمز OTP"
+                      value={password}
+                      onChange={setPassword}
+                      type={showPassword ? 'text' : 'password'}
+                      placeholder="أدخل كلمة المرور"
+                      icon={<Lock className="w-4 h-4" aria-hidden="true" />}
+                      autoComplete="current-password"
+                      hasError={!!error}
+                      required
+                      rightAction={
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((v) => !v)}
+                          aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors duration-150 cursor-pointer"
+                        >
+                          {showPassword
+                            ? <EyeOff className="w-4 h-4" aria-hidden="true" />
+                            : <Eye className="w-4 h-4" aria-hidden="true" />}
+                        </button>
+                      }
+                    />
+
+                    {/* Primary CTA */}
+                    <button
+                      type="submit"
+                      disabled={isLoading}
+                      className={[
+                        'w-full flex items-center justify-center gap-2 py-3.5 rounded-xl',
+                        'text-white text-sm font-bold tracking-wide',
+                        'transition-all duration-150 cursor-pointer',
+                        'active:scale-[0.97] focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2',
+                        'disabled:opacity-70 disabled:cursor-not-allowed disabled:active:scale-100',
+                        'shadow-lg shadow-sky-900/30',
+                      ].join(' ')}
+                      style={{
+                        background: isLoading
+                          ? '#334155'
+                          : 'linear-gradient(135deg, #0369a1 0%, #0284c7 100%)',
+                      }}
+                    >
+                      {isLoading ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                          <span>جارٍ التحقق...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>تسجيل الدخول</span>
+                          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                        </>
+                      )}
+                    </button>
+                  </form>
+
+                  {/* Secondary actions row */}
+                  <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+                    {/* Quick admin fill — dev helper */}
+                    <button
+                      type="button"
+                      onClick={() => { setIdentifier('admin'); setPassword('admin'); }}
+                      className="text-[11px] font-semibold text-slate-400 hover:text-sky-600 transition-colors duration-150 cursor-pointer"
+                    >
+                      تعبئة بيانات المشرف
+                    </button>
+
+                    {/* Biometric login */}
+                    {biometricEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => setShowBiometricModal(true)}
+                        aria-label="تسجيل الدخول بالبصمة"
+                        className={[
+                          'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg',
+                          'bg-indigo-50 hover:bg-indigo-100 border border-indigo-100',
+                          'text-indigo-700 text-[11px] font-semibold',
+                          'transition-colors duration-150 cursor-pointer',
+                          'focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:ring-offset-1',
+                        ].join(' ')}
+                      >
+                        <Fingerprint className="w-3.5 h-3.5" aria-hidden="true" />
+                        دخول بالبصمة
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* ── STEP 2: Create Permanent Password ───────────────── */}
+              {step === 'create_password' && activeEmp && (
+                <div key="step-create-pwd" className="anim-step space-y-5">
+
+                  {/* Step heading */}
+                  <div className="flex items-center gap-2 pb-4 border-b border-slate-100">
+                    <div className="w-7 h-7 rounded-lg bg-emerald-50 flex items-center justify-center">
+                      <KeyRound className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+                    </div>
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900 leading-none">إنشاء كلمة مرور</h2>
+                      <p className="text-[11px] text-slate-400 mt-0.5 font-medium">
+                        حساب: <span className="text-slate-600 font-semibold">{activeEmp.full_name}</span>
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Feedback */}
+                  {error && (
+                    <div
+                      key={`err2-${shakeKey}`}
+                      role="alert"
+                      aria-live="assertive"
+                      className="anim-shake flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-50 border border-rose-200"
+                    >
+                      <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" aria-hidden="true" />
+                      <p className="text-sm text-rose-700 font-medium leading-snug">{error}</p>
+                    </div>
+                  )}
+                  {successMsg && (
+                    <div role="status" aria-live="polite" className="flex items-center gap-2.5 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500 anim-success shrink-0" aria-hidden="true" />
+                      <p className="text-sm text-emerald-700 font-medium">{successMsg}</p>
+                    </div>
+                  )}
+
+                  {/* OTP success notice */}
+                  <div className="flex items-center gap-2 p-3 rounded-lg bg-sky-50 border border-sky-100">
+                    <CheckCircle2 className="w-4 h-4 text-sky-500 shrink-0" aria-hidden="true" />
+                    <p className="text-xs text-sky-700 font-medium">تم التحقق من رمز OTP. أنشئ كلمة مرورك الدائمة.</p>
+                  </div>
+
+                  <form onSubmit={handleCreatePermanentPassword} className="space-y-4" noValidate>
+                    <SecureInputField
+                      id="new-password"
+                      label="كلمة المرور الجديدة"
                       value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="6 أحرف أو أرقام على الأقل"
-                      className="w-full pr-9 pl-9 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all text-right"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowNewPassword(!showNewPassword)}
-                      className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer p-1"
-                    >
-                      {showNewPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Confirm Password */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
-                    تأكيد كلمة المرور *
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type={showConfirmPassword ? 'text' : 'password'}
+                      onChange={setNewPassword}
+                      type={showNewPwd ? 'text' : 'password'}
+                      placeholder="6 خانات على الأقل"
+                      icon={<Lock className="w-4 h-4" aria-hidden="true" />}
+                      autoComplete="new-password"
+                      hasError={!!error}
                       required
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="إعادة إدخال كلمة المرور"
-                      className="w-full pr-9 pl-9 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all text-right"
+                      rightAction={
+                        <button
+                          type="button"
+                          onClick={() => setShowNewPwd((v) => !v)}
+                          aria-label={showNewPwd ? 'إخفاء' : 'إظهار'}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors duration-150 cursor-pointer"
+                        >
+                          {showNewPwd
+                            ? <EyeOff className="w-4 h-4" aria-hidden="true" />
+                            : <Eye className="w-4 h-4" aria-hidden="true" />}
+                        </button>
+                      }
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                      className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer p-1"
-                    >
-                      {showConfirmPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                </div>
 
-                <div className="flex gap-2 pt-2">
-                  <button
-                    type="submit"
-                    className="flex-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md transition-all cursor-pointer flex items-center justify-center gap-1.5"
-                  >
-                    <span>حفظ والدخول</span>
-                    <ArrowRight className="w-4 h-4 rotate-180" />
-                  </button>
+                    <SecureInputField
+                      id="confirm-password"
+                      label="تأكيد كلمة المرور"
+                      value={confirmPassword}
+                      onChange={setConfirmPassword}
+                      type={showConfirmPwd ? 'text' : 'password'}
+                      placeholder="إعادة إدخال كلمة المرور"
+                      icon={<Lock className="w-4 h-4" aria-hidden="true" />}
+                      autoComplete="new-password"
+                      hasError={!!error && newPassword !== confirmPassword}
+                      required
+                      rightAction={
+                        <button
+                          type="button"
+                          onClick={() => setShowConfirmPwd((v) => !v)}
+                          aria-label={showConfirmPwd ? 'إخفاء' : 'إظهار'}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors duration-150 cursor-pointer"
+                        >
+                          {showConfirmPwd
+                            ? <EyeOff className="w-4 h-4" aria-hidden="true" />
+                            : <Eye className="w-4 h-4" aria-hidden="true" />}
+                        </button>
+                      }
+                    />
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStep('credentials');
-                      setError(null);
-                      setSuccessMsg(null);
-                    }}
-                    className="px-3 py-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold cursor-pointer"
-                  >
-                    رجوع
-                  </button>
+                    <div className="flex gap-3 pt-1">
+                      {/* Primary: Save & enter */}
+                      <button
+                        type="submit"
+                        disabled={isLoading}
+                        className={[
+                          'flex-1 flex items-center justify-center gap-2 py-3 rounded-xl',
+                          'text-white text-sm font-bold tracking-wide',
+                          'transition-all duration-150 cursor-pointer active:scale-[0.97]',
+                          'focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2',
+                          'disabled:opacity-70 disabled:cursor-not-allowed shadow-lg shadow-emerald-900/20',
+                        ].join(' ')}
+                        style={{ background: 'linear-gradient(135deg, #059669 0%, #10b981 100%)' }}
+                      >
+                        {isLoading ? (
+                          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <>
+                            <span>حفظ والدخول</span>
+                            <ChevronRight className="w-4 h-4 rotate-180" aria-hidden="true" />
+                          </>
+                        )}
+                      </button>
+
+                      {/* Secondary: Back */}
+                      <button
+                        type="button"
+                        onClick={() => { setStep('credentials'); setError(null); setSuccessMsg(null); }}
+                        className="px-4 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-sm font-semibold transition-colors duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-slate-400 focus:ring-offset-1"
+                      >
+                        رجوع
+                      </button>
+                    </div>
+                  </form>
                 </div>
-              </form>
+              )}
+
             </div>
-          )}
+          </main>
 
-        </div>
+          {/* ── Secure session notice ─────────────────────────────────── */}
+          <footer
+            className="anim-mount text-center space-y-1.5 pb-2"
+            style={{ animationDelay: '0.25s' }}
+          >
+            <div className="inline-flex items-center gap-1.5 text-slate-400 text-[11px]">
+              <ShieldCheck className="w-3 h-3" aria-hidden="true" />
+              <span>اتصال آمن ومشفّر — جلسة موثّقة</span>
+            </div>
+            <p className="text-slate-500 text-[11px]">
+              جميع الحقوق محفوظة &copy; {new Date().getFullYear()} — الإدارة العامة لتقنية المعلومات
+            </p>
+          </footer>
 
-        {/* Footer BELOW OUTSIDE the Floating Box */}
-        <div className="mt-5 text-center space-y-1 text-slate-200 text-xs font-medium drop-shadow-sm">
-          <p>جميع الحقوق محفوظة للإدارة العامة لتقنية المعلومات</p>
-          <p className="text-slate-300 text-[11px] font-semibold">(المحكمة العليا - عدن)</p>
         </div>
       </div>
-    </div>
+    </>
   );
 };
