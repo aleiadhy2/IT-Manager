@@ -5,7 +5,7 @@
 
 import { db as firestoreDb } from '../firebaseConfig';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { doc, setDoc, collection, getDocs, getDocsFromServer, enableNetwork } from 'firebase/firestore';
+import { doc, setDoc, collection, getDocs } from 'firebase/firestore';
 import {
   Asset,
   AssetFieldDefinition,
@@ -2407,12 +2407,6 @@ export class LocalDatabase {
     const errors: string[] = [];
 
     try {
-      try {
-        await enableNetwork(firestoreDb);
-      } catch {
-        // ignore if network already active
-      }
-
       const collectionsToPull: Array<{
         name: string;
         label: string;
@@ -2749,6 +2743,7 @@ export class LocalDatabase {
       const fetchCollectionDocs = async (item: (typeof collectionsToPull)[0]) => {
         try {
           let docs: any[] = [];
+          let restSucceeded = false;
 
           // Primary Strategy: Ultra-fast Firestore REST Query (100% CORS-friendly, zero SDK hanging)
           try {
@@ -2767,6 +2762,7 @@ export class LocalDatabase {
             clearTimeout(timeoutId);
 
             if (response.ok) {
+              restSucceeded = true;
               const data = await response.json();
               if (Array.isArray(data)) {
                 docs = data
@@ -2777,22 +2773,14 @@ export class LocalDatabase {
               console.warn(`[Sync REST] non-200 for ${item.name}:`, response.status);
             }
           } catch (restErr) {
-            console.warn(`[Sync REST] fallback to SDK for ${item.name}:`, restErr);
+            console.warn(`[Sync REST] error for ${item.name}:`, restErr);
           }
 
-          // Secondary Fallback: Firebase SDK getDocsFromServer / getDocs
-          if (docs.length === 0) {
+          // Secondary Fallback: Firebase SDK getDocs only if REST request failed
+          if (!restSucceeded) {
             try {
               const colRef = collection(firestoreDb, item.name);
-              const timeoutPromise = new Promise<never>((_, reject) =>
-                setTimeout(() => reject(new Error('مهلة الاستجابة انتهت (8s)')), 8000)
-              );
-              let snap: any;
-              try {
-                snap = await Promise.race([getDocsFromServer(colRef), timeoutPromise]);
-              } catch {
-                snap = await getDocs(colRef);
-              }
+              const snap = await getDocs(colRef);
               if (snap && !snap.empty) {
                 snap.forEach((d: any) => {
                   if (!d.id.startsWith('_schema_init')) {
@@ -2817,8 +2805,10 @@ export class LocalDatabase {
         }
       };
 
-      // Execute all collections concurrently for instant sub-second synchronization
-      await Promise.allSettled(collectionsToPull.map((item) => fetchCollectionDocs(item)));
+      // Execute collections in controlled sequence to prevent watch stream congestion
+      for (const item of collectionsToPull) {
+        await fetchCollectionDocs(item);
+      }
 
       // Re-hydrate currentUser profile if updated from server
       if (this.currentUser) {
