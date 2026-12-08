@@ -84,6 +84,37 @@ export const ROLE_LABELS: Record<string, string> = {
   approval_authority: 'صاحب صلاحية الاعتماد',
 };
 
+const UI_HYDRATED_KEYS = new Set([
+  'requester',
+  'technician',
+  'technicians',
+  'asset',
+  'partRequests',
+  'user',
+  'position',
+  'unit',
+  'balance',
+  'category',
+  'license',
+  'asset_type',
+]);
+
+function sanitizeForFirestore(value: any, isRoot = true): any {
+  if (Array.isArray(value)) {
+    return value.filter((v) => v !== undefined).map((v) => sanitizeForFirestore(v, false));
+  }
+  if (value && typeof value === 'object') {
+    const cleaned: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v === undefined) continue;
+      if (isRoot && UI_HYDRATED_KEYS.has(k)) continue;
+      cleaned[k] = sanitizeForFirestore(v, false);
+    }
+    return cleaned;
+  }
+  return value;
+}
+
 /**
  * Syncs the currently logged-in user's own data to Cloud Firestore.
  * Strictly migrates/synchronizes real records (Data Only - NO table/schema migration).
@@ -105,18 +136,26 @@ export async function syncUserDataToFirestore(): Promise<UserDataSyncResult> {
     const myUsers = localDb.getUsers().filter((u) => u.id === myUserId);
     const myEmployees = localDb.getEmployees().filter((e) => e.id === myEmpId);
 
-    // 2. Role-scoped Maintenance Tickets (البيانات الخاصة بالمستخدم فقط)
-    const allTickets = localDb.getTickets();
+    // 2. Role-scoped Maintenance Tickets (raw unhydrated records so UI objects never leak to Firestore)
+    const allTickets = localDb.getRawTickets();
     const myTickets = allTickets.filter((t) => {
+      if (role === 'system_admin') {
+        // System Admin oversees and syncs all maintenance tickets
+        return true;
+      }
       if (role === 'specialist_employee') {
         // Tickets requested by this employee only
         return t.requester_employee_id === myEmpId || t.requester_employee_id === myUserId;
       }
       if (role === 'network_engineer' || role === 'support_engineer') {
-        // Tickets assigned to this engineer or unassigned tickets they claimed/handled
-        const isAssignedToMe =
-          t.assigned_technician_id === myEmpId || t.assigned_technician_id === myUserId;
-        const isUnassigned = !t.assigned_technician_id;
+        // Tickets assigned to this engineer (leader or team member) or unassigned tickets
+        const teamIds = Array.isArray(t.assigned_technician_ids)
+          ? t.assigned_technician_ids
+          : t.assigned_technician_id
+          ? [t.assigned_technician_id]
+          : [];
+        const isAssignedToMe = teamIds.some((id) => id === myEmpId || id === myUserId);
+        const isUnassigned = teamIds.length === 0;
         return isAssignedToMe || isUnassigned;
       }
       if (role === 'approval_authority') {
@@ -130,19 +169,13 @@ export async function syncUserDataToFirestore(): Promise<UserDataSyncResult> {
           t.status === 'completed'
         );
       }
-      if (role === 'system_admin') {
-        // Admin user's scoped operational records
-        return (
-          t.requester_employee_id === myEmpId ||
-          t.assigned_technician_id === myEmpId ||
-          t.assigned_technician_id === myUserId ||
-          !t.assigned_technician_id
-        );
-      }
       return false;
     });
 
     const myTicketIds = new Set(myTickets.map((t) => t.id));
+    const myTicketPartRequests = localDb
+      .getTicketPartRequests()
+      .filter((pr) => myTicketIds.has(pr.ticket_id));
 
     // 3. Ticket Status Histories for user's tickets
     const myTicketHistories: any[] = [];
@@ -205,10 +238,11 @@ export async function syncUserDataToFirestore(): Promise<UserDataSyncResult> {
         const batch = writeBatch(firestoreDb);
         for (const item of chunk) {
           const docRef = doc(firestoreDb, collectionName, item.id);
+          const cleanItem = sanitizeForFirestore(item, true);
           batch.set(
             docRef,
             {
-              ...item,
+              ...cleanItem,
               _synced_at: Date.now(),
               _synced_by_user_id: myUserId,
               _synced_by_role: role,
@@ -233,6 +267,7 @@ export async function syncUserDataToFirestore(): Promise<UserDataSyncResult> {
     await syncRecordsList('employees', myEmployees, 'بيانات الملف الوظيفي');
     await syncRecordsList('maintenance_tickets', myTickets, 'تذاكر وبلاغات الصيانة الخاصة بك');
     await syncRecordsList('ticket_histories', myTicketHistories, 'سجلات تحديثات البلاغات');
+    await syncRecordsList('ticket_part_requests', myTicketPartRequests, 'طلبات قطع الغيار للبلاغات');
     await syncRecordsList('assets', myAssets, 'العهدة والأصول التقنية المخصصة لك');
     await syncRecordsList('inventory_transactions', myTransactions, 'حركات قطع الغيار والمخزون الخاصة بك');
     await syncRecordsList('audit_logs', myAuditLogs, 'سجل العمليات والتدقيق الخاص بك');
@@ -312,10 +347,11 @@ export async function pushEntityToFirestore(
   const path = `${collectionName}/${entityId}`;
   try {
     const docRef = doc(firestoreDb, collectionName, entityId);
+    const cleanPayload = sanitizeForFirestore(payload, true);
     if (operation === 'soft_delete') {
-      await setDoc(docRef, { ...payload, is_deleted: true, _updated_at: Date.now() }, { merge: true });
+      await setDoc(docRef, { ...cleanPayload, is_deleted: true, _updated_at: Date.now() }, { merge: true });
     } else {
-      await setDoc(docRef, { ...payload, is_deleted: false, _synced_at: Date.now() }, { merge: true });
+      await setDoc(docRef, { ...cleanPayload, is_deleted: false, _synced_at: Date.now() }, { merge: true });
     }
   } catch (error) {
     handleFirestoreError(error, operation === 'create' ? OperationType.CREATE : OperationType.UPDATE, path);

@@ -35,6 +35,8 @@ import {
   SlidersHorizontal,
   ChevronDown,
   ChevronUp,
+  Users,
+  Eye,
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { MaintenanceTicket, TicketPriority, TicketStatus } from '../types';
@@ -189,6 +191,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
     | (MaintenanceTicket & {
         requester?: any;
         technician?: any;
+        technicians?: any[];
         asset?: any;
         partRequests?: any[];
       })
@@ -204,6 +207,8 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
   const [editCategory, setEditCategory] = useState('أجهزة وطرفيات');
   const [editAssetId, setEditAssetId] = useState('');
   const [editTechnicianId, setEditTechnicianId] = useState('');
+  const [editTechnicianIds, setEditTechnicianIds] = useState<string[]>([]);
+  const [showEditTeamMembers, setShowEditTeamMembers] = useState(false);
 
   // Transition form state
   const [actionComment, setActionComment] = useState('');
@@ -228,10 +233,13 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
   const [newAssetId, setNewAssetId] = useState('');
   const [engineerScope, setEngineerScope] = useState<'all_scope' | 'my_assigned' | 'unassigned'>('all_scope');
   const [ticketOwnerId, setTicketOwnerId] = useState<string>('');
+  const [createError, setCreateError] = useState<string | null>(null);
   const [ownerSearchQuery, setOwnerSearchQuery] = useState('');
   const [isOwnerDropdownOpen, setIsOwnerDropdownOpen] = useState(false);
   const [assignSearchOpen, setAssignSearchOpen] = useState(false);
   const [assignSearchQuery, setAssignSearchQuery] = useState('');
+  const [isTeamAssignMode, setIsTeamAssignMode] = useState(false);
+  const [draftTeamIds, setDraftTeamIds] = useState<string[]>([]);
   const [editTechSearch, setEditTechSearch] = useState('');
 
   const currentUser = db.getCurrentUser();
@@ -244,7 +252,39 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
   const userRole = currentUser?.role || 'system_admin';
   const myEmpId = currentUser?.employee_id || '';
   const myUserId = currentUser?.id || '';
-  const currentUserEmployee = employees.find((e) => e.id === myEmpId || e.user?.id === myUserId);
+  const currentUserEmployee = employees.find(
+    (e) =>
+      e.id === myEmpId ||
+      e.id === myUserId ||
+      e.user?.id === myUserId ||
+      (myEmpId && e.user?.employee_id === myEmpId)
+  );
+
+  const ROLE_TITLES_SET = new Set([
+    'system_admin',
+    'network_engineer',
+    'support_engineer',
+    'specialist_employee',
+    'approval_authority',
+    'مدير النظام (المشرف العام)',
+    'مدير النظام (المشرف)',
+    'مدير النظام',
+    'مهندس شبكات',
+    'مهندس دعم فني',
+    'أخصائي مستفيد',
+    'سلطة الاعتماد والموافقة',
+  ]);
+  const roleMatchedEmployee = !currentUserEmployee
+    ? employees.find((e) => e.user?.role === userRole && !ROLE_TITLES_SET.has((e.full_name || '').trim()))
+    : undefined;
+  const actualReporterDisplayName =
+    currentUserEmployee?.full_name ||
+    (currentUser?.employee?.full_name && !ROLE_TITLES_SET.has(currentUser.employee.full_name.trim())
+      ? currentUser.employee.full_name
+      : undefined) ||
+    roleMatchedEmployee?.full_name ||
+    currentUser?.employee?.full_name ||
+    'المستخدم الحالي';
 
   const isEngineerOrTechnician = (emp: any): boolean => {
     const role = emp.user?.role;
@@ -258,29 +298,57 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
 
   useEffect(() => {
     if (showCreateModal) {
+      setCreateError(null);
       if (userRole === 'specialist_employee') {
-        setTicketOwnerId(myEmpId || employees[0]?.id || '');
-      } else if (!ticketOwnerId) {
-        setTicketOwnerId(myEmpId || employees[0]?.id || '');
+        setTicketOwnerId(currentUserEmployee?.id || myEmpId || employees[0]?.id || '');
+      } else {
+        const hasValidOwner = employees.some((e) => e.id === ticketOwnerId);
+        if (!hasValidOwner) {
+          setTicketOwnerId(currentUserEmployee?.id || employees[0]?.id || '');
+        }
       }
     }
-  }, [showCreateModal, userRole, myEmpId]);
+  }, [showCreateModal, userRole, myEmpId, currentUserEmployee?.id]);
 
-  const selectedOwner = employees.find((e) => e.id === ticketOwnerId) || currentUserEmployee;
-  const ownerUnitId = selectedOwner?.organizational_unit_id;
+  const selectedOwner =
+    employees.find((e) => e.id === ticketOwnerId) ||
+    (userRole === 'specialist_employee' ? currentUserEmployee : employees[0]) ||
+    currentUserEmployee;
+  const ownerUnitId = selectedOwner?.organizational_unit_id || '';
   const ownerUnit = orgUnits.find((u) => u.id === ownerUnitId);
 
-  // Devices linked to the administration or judicial circle of the owner only
-  const availableAssetsForOwner = assets.filter((asset) => {
-    if (!ownerUnitId) {
-      return asset.assigned_employee_id === selectedOwner?.id;
+  // Collect the owner's organizational unit (circle / administration / department) and any nested child units
+  const ownerRelatedUnitIds = new Set<string>();
+  if (ownerUnitId) {
+    ownerRelatedUnitIds.add(ownerUnitId);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const u of orgUnits) {
+        if (!ownerRelatedUnitIds.has(u.id) && u.parent_unit_id && ownerRelatedUnitIds.has(u.parent_unit_id)) {
+          ownerRelatedUnitIds.add(u.id);
+          added = true;
+        }
+      }
     }
-    if (asset.organizational_unit_id === ownerUnitId) return true;
-    if (asset.assigned_employee_id === selectedOwner?.id) return true;
-    const assignedColleague = employees.find((e) => e.id === asset.assigned_employee_id);
-    if (assignedColleague && assignedColleague.organizational_unit_id === ownerUnitId) return true;
-    return false;
-  });
+  }
+
+  // Devices linked to the owner (selected ticket owner) and all devices in the same circle, administration, or department
+  const availableAssetsForOwner = selectedOwner
+    ? assets.filter((asset) => {
+        if (asset.assigned_employee_id === selectedOwner.id) return true;
+        if (ownerRelatedUnitIds.size > 0 && asset.organizational_unit_id && ownerRelatedUnitIds.has(asset.organizational_unit_id)) {
+          return true;
+        }
+        if (ownerRelatedUnitIds.size > 0 && asset.assigned_employee_id) {
+          const assignedColleague = employees.find((e) => e.id === asset.assigned_employee_id);
+          if (assignedColleague?.organizational_unit_id && ownerRelatedUnitIds.has(assignedColleague.organizational_unit_id)) {
+            return true;
+          }
+        }
+        return false;
+      })
+    : [];
 
   // Strict role permissions for editing the ticket itself:
   // 1. Engineers & technicians are NEVER allowed to edit the ticket itself
@@ -299,18 +367,46 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
     return false;
   };
 
-  // Check if current user is the engineer or technician assigned/linked to the selected ticket
+  const isCurrentEmployeeId = (empId?: string | null): boolean => {
+    if (!empId) return false;
+    if (empId === myEmpId || empId === myUserId) return true;
+    if (currentUser?.employee_id && empId === currentUser.employee_id) return true;
+    return employees.some(
+      (emp) =>
+        emp.id === empId &&
+        (emp.id === myEmpId || emp.id === myUserId || emp.user?.id === myUserId)
+    );
+  };
+
+  const getTicketTechIdsList = (t: MaintenanceTicket): string[] => {
+    if (Array.isArray(t.assigned_technician_ids) && t.assigned_technician_ids.length > 0) {
+      return t.assigned_technician_ids.filter(Boolean);
+    }
+    return t.assigned_technician_id ? [t.assigned_technician_id] : [];
+  };
+
+  const isUserInTicketTeam = (t: MaintenanceTicket): boolean => {
+    return getTicketTechIdsList(t).some((id) => isCurrentEmployeeId(id));
+  };
+
+  const isUserTicketLeader = (t: MaintenanceTicket): boolean => {
+    const ids = getTicketTechIdsList(t);
+    return ids.length > 0 && isCurrentEmployeeId(ids[0]);
+  };
+
+  // Check if current user is the Team Leader (1st assigned engineer) permitted to execute/modify the selected ticket
   const isAssignedTechnician = Boolean(
     (userRole === 'network_engineer' || userRole === 'support_engineer') &&
       selectedTicket &&
-      (selectedTicket.assigned_technician_id === myEmpId ||
-        selectedTicket.assigned_technician_id === myUserId ||
-        (currentUser?.employee_id && selectedTicket.assigned_technician_id === currentUser.employee_id) ||
-        employees.some(
-          (emp) =>
-            emp.id === selectedTicket.assigned_technician_id &&
-            (emp.id === myEmpId || emp.id === myUserId || emp.user?.id === myUserId)
-        ))
+      isUserTicketLeader(selectedTicket)
+  );
+
+  // Check if current user is a non-leader member of the assigned team (Read-Only access)
+  const isTeamMemberReadOnly = Boolean(
+    (userRole === 'network_engineer' || userRole === 'support_engineer') &&
+      selectedTicket &&
+      isUserInTicketTeam(selectedTicket) &&
+      !isUserTicketLeader(selectedTicket)
   );
 
   // Synchronize active open ticket modal reactively when DB changes
@@ -336,10 +432,11 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
   }, [selectedTicket?.id, selectedTicket?.status, dbRevision]);
 
   const filteredTickets = tickets.filter((t) => {
-    // 1. Strict Role Scoping
+    // 1. Strict Role Scoping (all team members see assigned tickets)
     if (userRole === 'network_engineer' || userRole === 'support_engineer') {
-      const isUnassigned = !t.assigned_technician_id;
-      const isAssignedToMe = t.assigned_technician_id === myEmpId || t.assigned_technician_id === myUserId;
+      const techIds = getTicketTechIdsList(t);
+      const isUnassigned = techIds.length === 0;
+      const isAssignedToMe = isUserInTicketTeam(t);
       if (!isUnassigned && !isAssignedToMe) return false;
 
       // Engineer sub-filter
@@ -374,17 +471,17 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
   const handleCreateTicket = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newSubject.trim()) return;
+    setCreateError(null);
 
     try {
       const chosenAsset = assets.find((a) => a.id === newAssetId);
       const colleague = employees.find((e) => e.id === chosenAsset?.assigned_employee_id);
-      
-      // If a colleague's device was selected, colleague is requester, otherwise selected ticketOwnerId
-      const effectiveRequesterId = (colleague && colleague.id !== myEmpId)
-        ? colleague.id
-        : (ticketOwnerId || myEmpId || employees[0]?.id || 'emp-001');
 
-      const actualReporterName = currentUserEmployee?.full_name || currentUser?.employee?.full_name || 'مقدم البلاغ';
+      // Keep selected owner as requester; for specialist self-service selecting a colleague's asset, attribute to colleague
+      const effectiveRequesterId =
+        userRole === 'specialist_employee' && colleague && colleague.id !== selectedOwner?.id
+          ? colleague.id
+          : selectedOwner?.id || ticketOwnerId || myEmpId || employees[0]?.id || 'emp-001';
 
       db.saveTicket({
         subject: newSubject.trim(),
@@ -393,40 +490,59 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
         issue_category: newCategory,
         asset_id: newAssetId || null,
         requester_employee_id: effectiveRequesterId,
-        actual_reporter_name: actualReporterName,
+        actual_reporter_name: actualReporterDisplayName,
       });
       setShowCreateModal(false);
       setNewSubject('');
       setNewDescription('');
       setNewAssetId('');
       setOwnerSearchQuery('');
+      setCreateError(null);
     } catch (err: any) {
-      alert(err.message || 'خطأ أثناء إنشاء التذكرة');
+      setCreateError(err.message || 'خطأ أثناء إنشاء التذكرة');
     }
   };
 
   const openEditTicketModal = (t: MaintenanceTicket) => {
+    const existingIds = getTicketTechIdsList(t);
     setEditingTicket(t);
     setEditSubject(t.subject);
     setEditDescription(t.description || '');
     setEditPriority(t.priority);
     setEditCategory(t.issue_category || 'أجهزة وطرفيات');
     setEditAssetId(t.asset_id || '');
-    setEditTechnicianId(t.assigned_technician_id || '');
+    setEditTechnicianId(existingIds[0] || '');
+    setEditTechnicianIds(existingIds);
+    setShowEditTeamMembers(existingIds.length > 1);
   };
 
-  // Immediate reactive assignment handler
-  const handleAssignEngineer = (techId: string | null) => {
+  // Immediate reactive assignment handler (supports single engineer or team array)
+  const handleAssignEngineer = (techIdOrIds: string | string[] | null) => {
     if (!selectedTicket) return;
     setActionError(null);
     setActionSuccess(null);
     try {
-      const updated = db.assignTicket(selectedTicket.id, techId);
-      // Immediately set the fully-hydrated ticket with technician populated
+      const updated = db.assignTicket(selectedTicket.id, techIdOrIds);
+      // Immediately set the fully-hydrated ticket with technician & technicians populated
       setSelectedTicket(updated);
-      const tech = techId ? employees.find((e) => e.id === techId) : null;
-      setActionSuccess(tech ? `تم تعيين المهندس (${tech.full_name}) وتحديث البلاغ فوراً!` : 'تم إلغاء تعيين المهندس بنجاح!');
-      setTimeout(() => setActionSuccess(null), 3500);
+      const ids = Array.isArray(techIdOrIds)
+        ? techIdOrIds.filter(Boolean)
+        : techIdOrIds
+        ? [techIdOrIds]
+        : [];
+      const leaderTech = ids[0] ? employees.find((e) => e.id === ids[0]) : null;
+      if (ids.length > 1 && leaderTech) {
+        setActionSuccess(
+          `تم تعيين فريق من ${ids.length} مهندسين (قائد الفريق: ${leaderTech.full_name}) مع بقاء الحالة (مقدمة) لحين قبول القائد!`
+        );
+      } else if (leaderTech) {
+        setActionSuccess(
+          `تم تعيين المهندس (${leaderTech.full_name}) للتذكرة مع بقاء الحالة (مقدمة) لحين قبول المهندس!`
+        );
+      } else {
+        setActionSuccess('تم إلغاء التعيين وإعادة حالة التذكرة إلى (مقدمة) مع إلغاء أي طلبات قطع غير معتمدة!');
+      }
+      setTimeout(() => setActionSuccess(null), 4000);
     } catch (err: any) {
       setActionError(err.message || 'حدث خطأ أثناء تعيين المهندس');
     }
@@ -436,6 +552,12 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
     e.preventDefault();
     if (!editingTicket || !editSubject.trim()) return;
 
+    const finalIds = editTechnicianId
+      ? userRole === 'system_admin'
+        ? [editTechnicianId, ...editTechnicianIds.filter((id) => id && id !== editTechnicianId)]
+        : [editTechnicianId]
+      : [];
+
     try {
       const updated = db.saveTicket({
         id: editingTicket.id,
@@ -444,7 +566,8 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
         priority: editPriority,
         issue_category: editCategory,
         asset_id: editAssetId || null,
-        assigned_technician_id: editTechnicianId || null,
+        assigned_technician_id: finalIds[0] || null,
+        assigned_technician_ids: finalIds,
       });
 
       // Hydrate with populated relation fields immediately
@@ -458,7 +581,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
       setActionSuccess('تم حفظ وتحديث بيانات البلاغ بنجاح!');
       setTimeout(() => setActionSuccess(null), 3000);
     } catch (err: any) {
-      alert(err.message || 'خطأ أثناء تعديل التذكرة');
+      setActionError(err.message || 'خطأ أثناء تعديل التذكرة');
     }
   };
 
@@ -594,8 +717,9 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
   const getStatusCount = (statusId: string) => {
     return tickets.filter((t) => {
       if (userRole === 'network_engineer' || userRole === 'support_engineer') {
-        const isUnassigned = !t.assigned_technician_id;
-        const isAssignedToMe = t.assigned_technician_id === myEmpId || t.assigned_technician_id === myUserId;
+        const techIds = getTicketTechIdsList(t);
+        const isUnassigned = techIds.length === 0;
+        const isAssignedToMe = isUserInTicketTeam(t);
         if (!isUnassigned && !isAssignedToMe) return false;
         if (engineerScope === 'my_assigned' && !isAssignedToMe) return false;
         if (engineerScope === 'unassigned' && !isUnassigned) return false;
@@ -889,7 +1013,13 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-3.5">
         {filteredTickets.map((ticket) => {
           const isSavedLocallyOnly = ticket.server_version === 0;
-          const isUnassigned = !ticket.assigned_technician_id;
+          const techIds = getTicketTechIdsList(ticket);
+          const isUnassigned = techIds.length === 0;
+          const teamSize = ticket.technicians?.length || techIds.length;
+          const isCardReadOnlyMember =
+            (userRole === 'network_engineer' || userRole === 'support_engineer') &&
+            isUserInTicketTeam(ticket) &&
+            !isUserTicketLeader(ticket);
           const catStyle = getCategoryStyle(ticket.issue_category);
           const priorityStyle = getPriorityStyle(ticket.priority);
           const statusStyle = getStatusStyle(ticket.status, userRole, ticket.completion_rating);
@@ -898,7 +1028,12 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
           return (
             <div
               key={ticket.id}
-              onClick={() => setSelectedTicket(ticket)}
+              onClick={() => {
+                setSelectedTicket(ticket);
+                setAssignSearchOpen(false);
+                setIsTeamAssignMode(false);
+                setDraftTeamIds([]);
+              }}
               className={`group relative bg-white/95 hover:bg-white rounded-2xl p-3.5 border border-gray-200/80 shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex flex-col justify-between gap-2.5 active:scale-[0.99] overflow-hidden ${catStyle.borderLeft} ${catStyle.borderHover}`}
             >
               {/* Subtle background category gradient tint */}
@@ -942,15 +1077,15 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   )}
                 </div>
 
-                {/* Meta Row: Requester, Asset, and Assigned Engineer */}
-                <div className="pt-2 border-t border-gray-100/80 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-600">
-                  <div className="flex items-center gap-1 max-w-[150px] truncate" title={ticket.requester?.full_name}>
+                {/* Meta Row: Requester, Asset, and Assigned Engineer / Team */}
+                <div className="pt-2 border-t border-gray-100/80 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-gray-600">
+                  <div className="flex items-center gap-1 max-w-[140px] truncate" title={ticket.requester?.full_name}>
                     <User className="w-3 h-3 text-gray-400 shrink-0" />
                     <span className="truncate font-medium">{ticket.requester?.full_name || 'غير محدد'}</span>
                   </div>
 
                   {ticket.asset && (
-                    <div className="flex items-center gap-1 max-w-[140px] truncate" title={ticket.asset.display_name}>
+                    <div className="flex items-center gap-1 max-w-[130px] truncate" title={ticket.asset.display_name}>
                       <Tag className="w-3 h-3 text-gray-400 shrink-0" />
                       <span className="truncate font-mono text-[10px] bg-gray-100 px-1.5 py-0.2 rounded border border-gray-200/60">
                         {ticket.asset.asset_tag}
@@ -958,17 +1093,37 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                     </div>
                   )}
 
-                  <div className="mr-auto flex items-center gap-1">
+                  <div className="mr-auto flex items-center gap-1 flex-wrap">
                     {isUnassigned ? (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold">
                         <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
                         <span>شاغر</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-700 bg-blue-50/80 px-1.5 py-0.2 rounded border border-blue-100 max-w-[110px] truncate">
-                        <Wrench className="w-2.5 h-2.5 shrink-0" />
-                        <span className="truncate">{ticket.technician?.full_name?.split(' ')[0] || 'معين'}</span>
-                      </span>
+                      <>
+                        <span
+                          title={teamSize > 1 ? `قائد الفريق: ${ticket.technician?.full_name || ''}` : ticket.technician?.full_name}
+                          className="inline-flex items-center gap-1 text-[10px] font-bold text-white bg-blue-600 px-1.5 py-0.2 rounded border border-blue-700 max-w-[115px] truncate shadow-2xs"
+                        >
+                          <Wrench className="w-2.5 h-2.5 shrink-0" />
+                          <span className="truncate">{ticket.technician?.full_name?.split(' ')[0] || 'معين'}</span>
+                        </span>
+                        {teamSize > 1 && (
+                          <span
+                            title={`فريق عمل مكون من ${teamSize} مهندسين`}
+                            className="inline-flex items-center gap-0.5 text-[10px] font-bold text-slate-700 bg-slate-100 px-1.5 py-0.2 rounded border border-slate-200"
+                          >
+                            <Users className="w-2.5 h-2.5 shrink-0" />
+                            <span>+{teamSize - 1}</span>
+                          </span>
+                        )}
+                        {isCardReadOnlyMember && (
+                          <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-slate-600 bg-slate-100 px-1.5 py-0.2 rounded border border-slate-200">
+                            <Eye className="w-2.5 h-2.5 shrink-0" />
+                            <span>قراءة فقط</span>
+                          </span>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -1025,18 +1180,6 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
           <p className="text-xs text-[#4A4A5A]">جرّب تغيير فلاتر البحث أو أنشئ بلاغ صيانة جديد.</p>
         </div>
       )}
-
-      {/* Floating Action Button (FAB) for New Ticket */}
-      <button
-        onClick={() => setShowCreateModal(true)}
-        className="fixed bottom-20 sm:bottom-8 left-4 sm:left-8 z-40 flex items-center gap-2.5 px-4 sm:px-5 py-3 sm:py-3.5 rounded-full bg-gradient-to-r from-[#4A90D9] to-[#2B6CB0] text-white font-bold text-xs sm:text-sm shadow-xl shadow-[#4A90D9]/35 hover:shadow-2xl hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer border border-white/30 backdrop-blur-md group"
-        aria-label="بلاغ صيانة جديد"
-      >
-        <div className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center group-hover:rotate-90 transition-transform duration-300">
-          <Plus className="w-4 h-4 text-white stroke-[2.5]" />
-        </div>
-        <span className="tracking-wide">بلاغ صيانة جديد</span>
-      </button>
 
       {/* ========================================================================= */}
       {/* 1. TICKET RECEIPT & DETAILS MODAL (Adaptive Mobile-First Dialog)           */}
@@ -1157,7 +1300,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
               )}
 
               {/* ========================================================================= */}
-              {/* ENGINEER ASSIGNMENT & CLAIM CARD (Instant reactive updates)                */}
+              {/* ENGINEER ASSIGNMENT & TEAM CARD (1st selection = Blue Team Leader)       */}
               {/* ========================================================================= */}
               <div
                 className={`p-3.5 sm:p-4 rounded-2xl border transition-all ${
@@ -1167,33 +1310,66 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                 }`}
               >
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-start gap-2.5 flex-1">
                     <div
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
                         selectedTicket.assigned_technician_id
                           ? 'bg-blue-600 text-white shadow-xs'
                           : 'bg-amber-500 text-white shadow-xs'
                       }`}
                     >
                       {selectedTicket.assigned_technician_id ? (
-                        <UserCheck className="w-5 h-5" />
+                        (selectedTicket.technicians?.length || 0) > 1 ? (
+                          <Users className="w-5 h-5" />
+                        ) : (
+                          <UserCheck className="w-5 h-5" />
+                        )
                       ) : (
                         <Wrench className="w-5 h-5" />
                       )}
                     </div>
 
-                    <div>
+                    <div className="flex-1 min-w-0">
                       <span className="text-[11px] font-bold text-gray-500 block">
-                        المهندس المعين واستلام البلاغ:
+                        {(selectedTicket.technicians?.length || 0) > 1
+                          ? `فريق الصيانة المعين (${selectedTicket.technicians?.length} مهندسين):`
+                          : 'المهندس المعين واستلام البلاغ:'}
                       </span>
-                      {selectedTicket.assigned_technician_id && selectedTicket.technician ? (
-                        <div className="flex items-center gap-1.5 mt-0.5">
-                          <span className="font-extrabold text-sm text-[#1A1A2E]">
-                            {selectedTicket.technician.full_name}
-                          </span>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-blue-100 text-blue-900 border border-blue-200">
-                            معين ومقيد عليه
-                          </span>
+                      {selectedTicket.assigned_technician_id &&
+                      (selectedTicket.technicians?.length || selectedTicket.technician) ? (
+                        <div className="space-y-1.5 mt-1">
+                          {(selectedTicket.technicians && selectedTicket.technicians.length > 0
+                            ? selectedTicket.technicians
+                            : selectedTicket.technician
+                            ? [selectedTicket.technician]
+                            : []
+                          ).map((tech: any, idx: number) => (
+                            <div
+                              key={tech.id}
+                              className={`flex items-center gap-1.5 flex-wrap px-2.5 py-1 rounded-xl border ${
+                                idx === 0
+                                  ? 'bg-blue-600 text-white border-blue-700 shadow-2xs'
+                                  : 'bg-white/90 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              <span className="font-extrabold text-xs">
+                                {tech.full_name}
+                              </span>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-lg ${
+                                  idx === 0
+                                    ? 'bg-white/20 text-white border border-white/30'
+                                    : 'bg-slate-100 text-slate-600 border border-slate-200'
+                                }`}
+                              >
+                                {idx === 0
+                                  ? (selectedTicket.technicians?.length || 0) > 1
+                                    ? 'قائد الفريق (مخوّل بالتعديل)'
+                                    : 'معين ومقيد عليه'
+                                  : 'عضو فريق • قراءة فقط'}
+                              </span>
+                            </div>
+                          ))}
                         </div>
                       ) : (
                         <div className="flex items-center gap-1.5 mt-0.5">
@@ -1207,7 +1383,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   </div>
 
                   {/* Actions for Engineer Claim & Admin Assignment */}
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto shrink-0">
                     {/* Quick Claim Button for Engineers */}
                     {(userRole === 'network_engineer' || userRole === 'support_engineer') &&
                       !selectedTicket.assigned_technician_id && (
@@ -1220,39 +1396,96 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                         </button>
                       )}
 
-                    {/* Quick Searchable Engineer Assignment for Admins / Managers */}
+                    {/* Quick Searchable Engineer Assignment for Admins / Managers (vacant tickets only; team mode exclusive to system_admin) */}
                     {(userRole === 'system_admin' || userRole === 'approval_authority') && (
                       <div className="relative flex items-center gap-1.5 w-full sm:w-auto">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAssignSearchOpen(!assignSearchOpen);
-                            setAssignSearchQuery('');
-                          }}
-                          className="w-full sm:w-auto px-3 py-1.5 rounded-xl bg-white border border-gray-300 hover:border-[#4A90D9] text-xs font-bold text-[#1A1A2E] shadow-2xs flex items-center justify-between sm:justify-start gap-1.5 transition-all"
-                        >
-                          <UserCheck className="w-3.5 h-3.5 text-[#4A90D9]" />
-                          <span>
-                            {selectedTicket.assigned_technician_id
-                              ? `تعيين: ${employees.find((e) => e.id === selectedTicket.assigned_technician_id)?.full_name || 'مهندس معين'}`
-                              : 'تعيين مهندس أو فني...'}
-                          </span>
-                        </button>
+                        {!selectedTicket.assigned_technician_id &&
+                          selectedTicket.status !== 'completed' &&
+                          selectedTicket.status !== 'cancelled' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextOpen = !assignSearchOpen;
+                                setAssignSearchOpen(nextOpen);
+                                setAssignSearchQuery('');
+                                if (!nextOpen) {
+                                  setIsTeamAssignMode(false);
+                                  setDraftTeamIds([]);
+                                }
+                              }}
+                              className="w-full sm:w-auto px-3 py-1.5 rounded-xl bg-white border border-gray-300 hover:border-[#4A90D9] text-xs font-bold text-[#1A1A2E] shadow-2xs flex items-center justify-between sm:justify-start gap-1.5 transition-all cursor-pointer"
+                            >
+                              <UserCheck className="w-3.5 h-3.5 text-[#4A90D9]" />
+                              <span>
+                                {userRole === 'system_admin'
+                                  ? 'تعيين مهندس أو فريق...'
+                                  : 'تعيين مهندس أو فني...'}
+                              </span>
+                            </button>
+                          )}
 
-                        {/* Unassign button if already assigned and user is admin */}
+                        {/* Unassign button if already assigned and user is admin (resets status to submitted regardless of current status) */}
                         {userRole === 'system_admin' && selectedTicket.assigned_technician_id && (
                           <button
                             type="button"
-                            onClick={() => handleAssignEngineer(null)}
-                            className="px-2.5 py-1.5 rounded-xl bg-white/90 hover:bg-rose-50 text-rose-600 border border-gray-200 text-xs font-bold transition-all"
-                            title="إلغاء التعيين"
+                            onClick={() => {
+                              setAssignSearchOpen(false);
+                              setIsTeamAssignMode(false);
+                              setDraftTeamIds([]);
+                              handleAssignEngineer(null);
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-white/90 hover:bg-rose-50 text-rose-600 border border-rose-200 text-xs font-bold transition-all cursor-pointer"
+                            title="إلغاء تعيين المهندس/الفريق وإعادة الحالة إلى مقدمة"
                           >
                             إلغاء التعيين
                           </button>
                         )}
 
-                        {assignSearchOpen && (
-                          <div className="absolute right-0 top-full mt-1.5 w-72 bg-white rounded-2xl shadow-2xl border border-gray-200 p-2.5 z-50 space-y-2 animate-in fade-in duration-100">
+                        {assignSearchOpen && !selectedTicket.assigned_technician_id && (
+                          <div className="absolute right-0 sm:left-0 sm:right-auto top-full mt-1.5 w-80 bg-white rounded-2xl shadow-2xl border border-gray-200 p-2.5 z-50 space-y-2 animate-in fade-in duration-100">
+                            {/* Mode switcher: Single (default 1-click) vs Team (exclusive to system_admin) */}
+                            {userRole === 'system_admin' && (
+                              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 text-[11px] font-bold">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsTeamAssignMode(false);
+                                    setDraftTeamIds([]);
+                                  }}
+                                  className={`py-1.5 px-2 rounded-lg transition-all cursor-pointer ${
+                                    !isTeamAssignMode
+                                      ? 'bg-white text-[#1A1A2E] shadow-2xs'
+                                      : 'text-gray-500 hover:text-gray-800'
+                                  }`}
+                                >
+                                  تعيين فردي (تلقائي)
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsTeamAssignMode(true);
+                                    setDraftTeamIds([]);
+                                  }}
+                                  className={`py-1.5 px-2 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                                    isTeamAssignMode
+                                      ? 'bg-blue-600 text-white shadow-2xs'
+                                      : 'text-gray-600 hover:text-gray-900'
+                                  }`}
+                                >
+                                  <Users className="w-3 h-3" />
+                                  <span>تعيين فريق عمل</span>
+                                </button>
+                              </div>
+                            )}
+
+                            {isTeamAssignMode && userRole === 'system_admin' && (
+                              <div className="text-[10px] bg-blue-50/90 border border-blue-200 text-blue-900 px-2.5 py-1.5 rounded-xl leading-relaxed">
+                                <span className="font-bold">الاختيار الأول (باللون الأزرق)</span> يكون تلقائياً{' '}
+                                <span className="font-extrabold">قائد الفريق</span> والمخوّل الوحيد بالتعديل، وبقية الأعضاء{' '}
+                                <span className="font-bold">للقراءة فقط</span>.
+                              </div>
+                            )}
+
                             <div className="relative">
                               <Search className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-2.5" />
                               <input
@@ -1264,48 +1497,66 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                 className="w-full pr-8 pl-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-200 text-xs focus:outline-none focus:ring-1 focus:ring-[#4A90D9]"
                               />
                             </div>
+
                             <div className="max-h-48 overflow-y-auto space-y-1 text-xs">
-                              {selectedTicket.assigned_technician_id && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    handleAssignEngineer(null);
-                                    setAssignSearchOpen(false);
-                                  }}
-                                  className="w-full text-right p-2 rounded-xl text-rose-600 hover:bg-rose-50 font-bold flex items-center justify-between"
-                                >
-                                  <span>-- شاغر (إلغاء التعيين) --</span>
-                                  <X className="w-3.5 h-3.5" />
-                                </button>
-                              )}
                               {qualifiedEngineers
                                 .filter((emp) =>
                                   emp.full_name.toLowerCase().includes(assignSearchQuery.toLowerCase()) ||
                                   (emp.position?.name && emp.position.name.toLowerCase().includes(assignSearchQuery.toLowerCase()))
                                 )
                                 .map((emp) => {
-                                  const isCurrent = selectedTicket.assigned_technician_id === emp.id;
+                                  const selectedIndex = draftTeamIds.indexOf(emp.id);
+                                  const isSelected = selectedIndex !== -1;
+                                  const isLeaderSelection = selectedIndex === 0;
+
                                   return (
                                     <button
                                       key={emp.id}
                                       type="button"
                                       onClick={() => {
-                                        handleAssignEngineer(emp.id);
-                                        setAssignSearchOpen(false);
+                                        if (!isTeamAssignMode || userRole !== 'system_admin') {
+                                          handleAssignEngineer(emp.id);
+                                          setAssignSearchOpen(false);
+                                          return;
+                                        }
+                                        setDraftTeamIds((prev) =>
+                                          prev.includes(emp.id)
+                                            ? prev.filter((id) => id !== emp.id)
+                                            : [...prev, emp.id]
+                                        );
                                       }}
-                                      className={`w-full text-right p-2 rounded-xl flex items-center justify-between transition-all ${
-                                        isCurrent
-                                          ? 'bg-blue-50 text-[#4A90D9] font-bold'
-                                          : 'hover:bg-gray-50 text-gray-800 font-medium'
+                                      className={`w-full text-right p-2 rounded-xl flex items-center justify-between transition-all cursor-pointer border ${
+                                        isTeamAssignMode && isLeaderSelection
+                                          ? 'bg-blue-600 text-white border-blue-700 font-bold shadow-xs'
+                                          : isTeamAssignMode && isSelected
+                                          ? 'bg-slate-100 text-slate-900 border-slate-300 font-semibold'
+                                          : 'border-transparent hover:bg-gray-50 text-gray-800 font-medium'
                                       }`}
                                     >
-                                      <div>
-                                        <span className="block">{emp.full_name}</span>
-                                        <span className="text-[10px] text-gray-400">
+                                      <div className="min-w-0">
+                                        <span className="block truncate">{emp.full_name}</span>
+                                        <span
+                                          className={`text-[10px] block truncate ${
+                                            isTeamAssignMode && isLeaderSelection
+                                              ? 'text-blue-100'
+                                              : 'text-gray-400'
+                                          }`}
+                                        >
                                           {emp.position?.name || (emp.user?.role === 'network_engineer' ? 'مهندس شبكات' : 'مهندس دعم فني')}
                                         </span>
                                       </div>
-                                      {isCurrent && <Check className="w-3.5 h-3.5 text-[#4A90D9]" />}
+
+                                      {isTeamAssignMode && isSelected && (
+                                        <span
+                                          className={`text-[10px] font-bold px-2 py-0.5 rounded-lg shrink-0 ${
+                                            isLeaderSelection
+                                              ? 'bg-white text-blue-700'
+                                              : 'bg-slate-200 text-slate-700'
+                                          }`}
+                                        >
+                                          {isLeaderSelection ? '1 • قائد الفريق' : `${selectedIndex + 1} • قراءة فقط`}
+                                        </span>
+                                      )}
                                     </button>
                                   );
                                 })}
@@ -1315,6 +1566,59 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                 </p>
                               )}
                             </div>
+
+                            {isTeamAssignMode && userRole === 'system_admin' && (
+                              <div className="pt-2 border-t border-gray-100 space-y-2">
+                                {draftTeamIds.length > 0 && (
+                                  <div className="flex flex-wrap gap-1">
+                                    {draftTeamIds.map((id, idx) => {
+                                      const emp = employees.find((e) => e.id === id);
+                                      return (
+                                        <span
+                                          key={id}
+                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold ${
+                                            idx === 0
+                                              ? 'bg-blue-600 text-white'
+                                              : 'bg-slate-100 text-slate-700 border border-slate-200'
+                                          }`}
+                                        >
+                                          <span>{idx === 0 ? `قائد: ${emp?.full_name?.split(' ')[0]}` : emp?.full_name?.split(' ')[0]}</span>
+                                          <button
+                                            type="button"
+                                            onClick={() => setDraftTeamIds((prev) => prev.filter((x) => x !== id))}
+                                            className="hover:opacity-75 cursor-pointer"
+                                          >
+                                            <X className="w-3 h-3" />
+                                          </button>
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={draftTeamIds.length === 0}
+                                  onClick={() => {
+                                    if (draftTeamIds.length === 0) return;
+                                    handleAssignEngineer(draftTeamIds);
+                                    setAssignSearchOpen(false);
+                                    setIsTeamAssignMode(false);
+                                    setDraftTeamIds([]);
+                                  }}
+                                  className={`w-full py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                                    draftTeamIds.length > 0
+                                      ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs'
+                                      : 'bg-gray-100 text-gray-400 cursor-not-allowed'
+                                  }`}
+                                >
+                                  {draftTeamIds.length > 1
+                                    ? `اعتماد الفريق (${draftTeamIds.length} مهندسين)`
+                                    : draftTeamIds.length === 1
+                                    ? 'اعتماد تعيين المهندس'
+                                    : 'اختر قائد الفريق أولاً'}
+                                </button>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1322,6 +1626,25 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   </div>
                 </div>
               </div>
+
+              {/* Read-Only Team Member Notice */}
+              {isTeamMemberReadOnly && (
+                <div className="p-3.5 rounded-2xl bg-slate-100/90 border border-slate-300 text-slate-800 text-xs flex items-start gap-2.5 shadow-2xs">
+                  <Eye className="w-4 h-4 text-slate-600 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5 leading-relaxed">
+                    <span className="font-extrabold block text-slate-900">
+                      تذكرة للقراءة فقط (عضو في فريق الصيانة)
+                    </span>
+                    <p className="text-[11px] text-slate-700">
+                      أنت معيّن ضمن فريق هذه التذكرة للاطلاع والمتابعة فقط؛ صلاحية تعديل الحالة وطلب قطع الغيار وإنهاء الصيانة مقتصرة على قائد الفريق{' '}
+                      <span className="font-bold text-blue-700">
+                        ({selectedTicket.technician?.full_name || 'قائد الفريق'})
+                      </span>
+                      .
+                    </p>
+                  </div>
+                </div>
+              )}
 
               {/* Ticket Information Grid (Responsive 1-col on mobile, 2-col on desktop) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 p-3.5 sm:p-4 rounded-2xl bg-white/70 border border-white/80 text-xs shadow-2xs">
@@ -1394,6 +1717,77 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                 </div>
               )}
 
+              {/* Previously Approved Parts (Visible even when vacant/submitted or assigned to a new engineer) */}
+              {selectedTicket.status !== 'parts_approved' &&
+                selectedTicket.status !== 'parts_partially_approved' &&
+                (() => {
+                  const approvedReqs = (selectedTicket.partRequests || []).filter(
+                    (pr: any) =>
+                      (pr.status === 'approved' || pr.status === 'partially_approved') &&
+                      pr.lines &&
+                      pr.lines.length > 0
+                  );
+                  if (approvedReqs.length === 0) return null;
+
+                  return (
+                    <div className="p-3.5 rounded-2xl bg-emerald-50/90 border border-emerald-200 text-emerald-950 text-xs space-y-2 shadow-2xs">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <div>
+                            <span className="font-extrabold block">
+                              قطع الغيار المعتمدة لهذه التذكرة
+                            </span>
+                            {userRole !== 'specialist_employee' && (
+                              <span className="text-[11px] text-emerald-700">
+                                (معتمدة مسبقاً ومحجوزة للتنفيذ على هذه التذكرة)
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {userRole !== 'specialist_employee' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPrintHighlightLines([]);
+                              setShowPrintModal(true);
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs self-start sm:self-auto cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>طباعة استمارة الصرف (A5)</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="space-y-1.5 pt-1.5 border-t border-emerald-200/80">
+                        {approvedReqs.map((pr: any) => (
+                          <div key={pr.id} className="space-y-1">
+                            {pr.lines?.map((line: any) => {
+                              const inv = inventoryItems.find((i) => i.id === line.inventory_item_id);
+                              return (
+                                <div
+                                  key={line.id}
+                                  className="flex items-center justify-between p-2 rounded-xl bg-white border border-emerald-200 text-xs"
+                                >
+                                  <div className="flex items-center gap-2">
+                                    <Package className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                    <span className="font-bold text-gray-800">{inv?.name_ar || 'صنف'}</span>
+                                  </div>
+                                  <span className="font-mono font-bold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-lg">
+                                    الكمية المعتمدة: {line.quantity_approved ?? line.quantity_requested}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
+
               {/* State Machine Transition Actions (Protected by RBAC) */}
               <div className={`rounded-2xl space-y-3.5 ${userRole === 'specialist_employee' ? 'p-0 bg-transparent border-0' : 'p-4 bg-[#EDE6FA]/50 border border-[#B8A9E8]/40'}`}>
                 {userRole !== 'specialist_employee' && (
@@ -1407,15 +1801,30 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   </div>
                 )}
 
-                {/* Action: Accept (for technician) */}
+                {/* Action: Accept (strictly for assigned engineer or any engineer if ticket is vacant) */}
                 {selectedTicket.status === 'submitted' && (
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <button
-                      onClick={() => handleTransition('accept')}
-                      className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#4A90D9] text-white text-xs font-bold hover:bg-[#3b7dc1] active:scale-95 transition-all shadow-xs"
-                    >
-                      قبول التذكرة وبدء الصيانة
-                    </button>
+                  <div className="space-y-2.5">
+                    {(userRole === 'network_engineer' || userRole === 'support_engineer') &&
+                    (!selectedTicket.assigned_technician_id || isAssignedTechnician) ? (
+                      <button
+                        onClick={() => handleTransition('accept')}
+                        className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#4A90D9] text-white text-xs font-bold hover:bg-[#3b7dc1] active:scale-95 transition-all shadow-xs cursor-pointer"
+                      >
+                        قبول التذكرة وبدء الصيانة
+                      </button>
+                    ) : (
+                      <div className="p-3 rounded-2xl bg-amber-50/90 border border-amber-200 text-xs flex items-center gap-2 text-amber-900">
+                        <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>
+                          {isTeamMemberReadOnly
+                            ? `أنت عضو في فريق الصيانة (قراءة فقط)؛ قبول التذكرة وتغيير حالتها إلى (قيد التنفيذ) مقتصر حصرياً على قائد الفريق (${selectedTicket.technician?.full_name || 'قائد الفريق'}).`
+                            : selectedTicket.assigned_technician_id
+                            ? `التذكرة معينة للمهندس (${selectedTicket.technician?.full_name || 'المهندس المعين'}) وبانتظار قبوله لها؛ تغيير الحالة إلى (قيد التنفيذ) مقتصر على المهندس فقط.`
+                            : 'بانتظار تعيين مهندس أو قبول التذكرة من أحد المهندسين؛ تغيير الحالة إلى (قيد التنفيذ) مقتصر على المهندس فقط.'}
+                        </span>
+                      </div>
+                    )}
+
                     {/* Manager Cancel Button */}
                     {userRole === 'system_admin' && (
                       <button
@@ -1454,137 +1863,150 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                       </div>
                     )}
 
-                    {/* Part request subsection: Active & Editable */}
-                    <div className="p-3.5 rounded-2xl bg-white/80 border border-white/70 space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-[#1A1A2E] block">
-                          تحديد وطلب قطع الغيار المطلوبة من المخزون:
-                        </span>
-                        <span className="text-[11px] text-gray-500">
-                          (متاح للتعديل قبل إرسال الطلب للمدير)
-                        </span>
-                      </div>
-                      
-                      {/* Responsive Part Add Form */}
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <select
-                          value={requestPartItem}
-                          onChange={(e) => setRequestPartItem(e.target.value)}
-                          className="w-full flex-1 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#4A90D9]"
-                        >
-                          <option value="">اختر قطعة الغيار من المخزون...</option>
-                          {inventoryItems.map((item) => (
-                            <option key={item.id} value={item.id}>
-                              {item.name_ar} (المتاح: {(item.balance?.onHand || 0) - (item.balance?.reserved || 0)})
-                            </option>
-                          ))}
-                        </select>
+                    {isAssignedTechnician ? (
+                      <>
+                        {/* Part request subsection: Active & Editable */}
+                        <div className="p-3.5 rounded-2xl bg-white/80 border border-white/70 space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-[#1A1A2E] block">
+                              تحديد وطلب قطع الغيار المطلوبة من المخزون:
+                            </span>
+                            <span className="text-[11px] text-gray-500">
+                              (متاح للتعديل قبل إرسال الطلب للمدير)
+                            </span>
+                          </div>
 
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="number"
-                            min="1"
-                            value={requestPartQty}
-                            onFocus={(e) => e.target.select()}
-                            onChange={(e) => setRequestPartQty(Math.max(1, Number(e.target.value)))}
-                            className="w-20 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs text-center font-bold"
+                          {/* Responsive Part Add Form */}
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <select
+                              value={requestPartItem}
+                              onChange={(e) => setRequestPartItem(e.target.value)}
+                              className="w-full flex-1 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#4A90D9]"
+                            >
+                              <option value="">اختر قطعة الغيار من المخزون...</option>
+                              {inventoryItems.map((item) => (
+                                <option key={item.id} value={item.id}>
+                                  {item.name_ar} (المتاح: {(item.balance?.onHand || 0) - (item.balance?.reserved || 0)})
+                                </option>
+                              ))}
+                            </select>
+
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="number"
+                                min="1"
+                                value={requestPartQty}
+                                onFocus={(e) => e.target.select()}
+                                onChange={(e) => setRequestPartQty(Math.max(1, Number(e.target.value)))}
+                                className="w-20 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs text-center font-bold"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!requestPartItem) return;
+                                  const existingIdx = partLines.findIndex((p) => p.itemId === requestPartItem);
+                                  if (existingIdx !== -1) {
+                                    const copy = [...partLines];
+                                    copy[existingIdx].requestedQty += requestPartQty;
+                                    setPartLines(copy);
+                                  } else {
+                                    setPartLines([...partLines, { itemId: requestPartItem, requestedQty: requestPartQty }]);
+                                  }
+                                  setRequestPartItem('');
+                                  setRequestPartQty(1);
+                                }}
+                                className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-gray-900 text-white text-xs font-bold active:scale-95 transition-all hover:bg-black"
+                              >
+                                إضافة
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Part lines list with delete capability */}
+                          {partLines.length > 0 && (
+                            <div className="space-y-1.5 pt-2">
+                              <span className="text-[11px] font-bold text-gray-700 block">
+                                القطع المضافة لطلب الصرف ({partLines.length}):
+                              </span>
+                              {partLines.map((pl, idx) => {
+                                const invItem = inventoryItems.find((i) => i.id === pl.itemId);
+                                const available = (invItem?.balance?.onHand || 0) - (invItem?.balance?.reserved || 0);
+                                return (
+                                  <div
+                                    key={idx}
+                                    className="flex items-center justify-between text-xs bg-white p-2.5 rounded-xl border border-gray-200 shadow-2xs"
+                                  >
+                                    <div className="space-y-0.5">
+                                      <span className="font-semibold text-[#1A1A2E] block">
+                                        {invItem?.name_ar || 'صنف غير معروف'}
+                                      </span>
+                                      <span className="text-[10px] text-gray-500 font-mono">
+                                        المتاح بالمخزون: {available}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <span className="font-bold font-mono text-blue-700 bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-200">
+                                        الكمية: {pl.requestedQty}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => setPartLines(partLines.filter((_, i) => i !== idx))}
+                                        className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-all"
+                                        title="إزالة الصنف من القائمة"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                              <button
+                                onClick={() => {
+                                  const linesCopy = [...partLines];
+                                  handleTransition('request_parts');
+                                  setPrintHighlightLines(linesCopy);
+                                  setShowPrintModal(true);
+                                }}
+                                className="mt-2 w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold active:scale-95 transition-all shadow-xs flex items-center justify-center gap-2"
+                              >
+                                <Send className="w-4 h-4" />
+                                <span>إرسال طلب قطع الغيار للمدير للاعتماد (مع فتح استمارة A5 للطباعة)</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Submit completion if no parts needed */}
+                        <div className="space-y-2 pt-1 border-t border-gray-200/60">
+                          <label className="text-xs font-bold text-gray-700 block">
+                            ملخص الأعمال المنجزة (في حال انتهاء الصيانة بدون طلب قطع إضافية):
+                          </label>
+                          <textarea
+                            placeholder="اكتب ملخص ما تم إنجازه لإغلاق البلاغ..."
+                            value={actionComment}
+                            onChange={(e) => setActionComment(e.target.value)}
+                            className="w-full p-3 rounded-xl bg-white/90 border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#4A90D9]"
+                            rows={2}
                           />
                           <button
-                            type="button"
-                            onClick={() => {
-                              if (!requestPartItem) return;
-                              const existingIdx = partLines.findIndex((p) => p.itemId === requestPartItem);
-                              if (existingIdx !== -1) {
-                                const copy = [...partLines];
-                                copy[existingIdx].requestedQty += requestPartQty;
-                                setPartLines(copy);
-                              } else {
-                                setPartLines([...partLines, { itemId: requestPartItem, requestedQty: requestPartQty }]);
-                              }
-                              setRequestPartItem('');
-                              setRequestPartQty(1);
-                            }}
-                            className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-gray-900 text-white text-xs font-bold active:scale-95 transition-all hover:bg-black"
+                            onClick={() => handleTransition('submit_completion')}
+                            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 active:scale-95 transition-all shadow-xs flex items-center justify-center gap-1.5"
                           >
-                            إضافة
+                            <Check className="w-4 h-4" />
+                            <span>تقديم إشعار انتهاء الصيانة للمراجعة</span>
                           </button>
                         </div>
+                      </>
+                    ) : (
+                      <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 text-xs flex items-center gap-2 text-amber-900">
+                        <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>
+                          {isTeamMemberReadOnly
+                            ? `هذا القسم للقراءة فقط: إجراءات التنفيذ وطلب قطع الغيار وتقديم إشعار الانتهاء متاحة حصرياً لقائد الفريق (${selectedTicket.technician?.full_name || 'قائد الفريق'}).`
+                            : 'إجراءات التنفيذ وطلب قطع الغيار وتقديم إشعار الانتهاء متاحة حصرياً للمهندس أو قائد الفريق المعين على التذكرة.'}
+                        </span>
                       </div>
-
-                      {/* Part lines list with delete capability */}
-                      {partLines.length > 0 && (
-                        <div className="space-y-1.5 pt-2">
-                          <span className="text-[11px] font-bold text-gray-700 block">
-                            القطع المضافة لطلب الصرف ({partLines.length}):
-                          </span>
-                          {partLines.map((pl, idx) => {
-                            const invItem = inventoryItems.find((i) => i.id === pl.itemId);
-                            const available = (invItem?.balance?.onHand || 0) - (invItem?.balance?.reserved || 0);
-                            return (
-                              <div
-                                key={idx}
-                                className="flex items-center justify-between text-xs bg-white p-2.5 rounded-xl border border-gray-200 shadow-2xs"
-                              >
-                                <div className="space-y-0.5">
-                                  <span className="font-semibold text-[#1A1A2E] block">
-                                    {invItem?.name_ar || 'صنف غير معروف'}
-                                  </span>
-                                  <span className="text-[10px] text-gray-500 font-mono">
-                                    المتاح بالمخزون: {available}
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                  <span className="font-bold font-mono text-blue-700 bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-200">
-                                    الكمية: {pl.requestedQty}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => setPartLines(partLines.filter((_, i) => i !== idx))}
-                                    className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-all"
-                                    title="إزالة الصنف من القائمة"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })}
-                          <button
-                            onClick={() => {
-                              const linesCopy = [...partLines];
-                              handleTransition('request_parts');
-                              setPrintHighlightLines(linesCopy);
-                              setShowPrintModal(true);
-                            }}
-                            className="mt-2 w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold active:scale-95 transition-all shadow-xs flex items-center justify-center gap-2"
-                          >
-                            <Send className="w-4 h-4" />
-                            <span>إرسال طلب قطع الغيار للمدير للاعتماد (مع فتح استمارة A5 للطباعة)</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Submit completion if no parts needed */}
-                    <div className="space-y-2 pt-1 border-t border-gray-200/60">
-                      <label className="text-xs font-bold text-gray-700 block">
-                        ملخص الأعمال المنجزة (في حال انتهاء الصيانة بدون طلب قطع إضافية):
-                      </label>
-                      <textarea
-                        placeholder="اكتب ملخص ما تم إنجازه لإغلاق البلاغ..."
-                        value={actionComment}
-                        onChange={(e) => setActionComment(e.target.value)}
-                        className="w-full p-3 rounded-xl bg-white/90 border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#4A90D9]"
-                        rows={2}
-                      />
-                      <button
-                        onClick={() => handleTransition('submit_completion')}
-                        className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 active:scale-95 transition-all shadow-xs flex items-center justify-center gap-1.5"
-                      >
-                        <Check className="w-4 h-4" />
-                        <span>تقديم إشعار انتهاء الصيانة للمراجعة</span>
-                      </button>
-                    </div>
+                    )}
                   </div>
                 )}
 
@@ -1705,7 +2127,9 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                           <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 text-xs flex items-center gap-2 text-amber-900">
                             <Lock className="w-4 h-4 text-amber-600 shrink-0" />
                             <span>
-                              زر &quot;اكتمال العملية كمنجزة&quot; متاح حصرياً للمهندس أو الفني المرتبط بالعملية.
+                              {isTeamMemberReadOnly
+                                ? `للقراءة فقط: زر "اكتمال العملية كمنجزة" متاح حصرياً لقائد الفريق (${selectedTicket.technician?.full_name || 'قائد الفريق'}).`
+                                : 'زر "اكتمال العملية كمنجزة" متاح حصرياً للمهندس أو قائد الفريق المرتبط بالعملية.'}
                             </span>
                           </div>
                         )}
@@ -1982,14 +2406,25 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   </div>
                 )}
 
-                {/* Action: Resubmit if returned */}
+                {/* Action: Resubmit if returned (strictly assigned engineer only) */}
                 {selectedTicket.status === 'returned_for_revision' && (
-                  <button
-                    onClick={() => handleTransition('resubmit')}
-                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#4A90D9] text-white text-xs font-bold active:scale-95 transition-all shadow-xs"
-                  >
-                    استئناف العمل ومعالجة الملاحظات
-                  </button>
+                  isAssignedTechnician ? (
+                    <button
+                      onClick={() => handleTransition('resubmit')}
+                      className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#4A90D9] text-white text-xs font-bold active:scale-95 transition-all shadow-xs cursor-pointer"
+                    >
+                      استئناف العمل ومعالجة الملاحظات
+                    </button>
+                  ) : (
+                    <div className="p-3 rounded-2xl bg-amber-50/80 border border-amber-200 text-xs flex items-center gap-2 text-amber-900">
+                      <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+                      <span>
+                        {isTeamMemberReadOnly
+                          ? `للقراءة فقط: بانتظار قيام قائد الفريق (${selectedTicket.technician?.full_name || 'قائد الفريق'}) باستئناف العمل ومعالجة الملاحظات.`
+                          : 'بانتظار قيام المهندس المعين باستئناف العمل ومعالجة الملاحظات (تغيير الحالة إلى قيد التنفيذ مقتصر على المهندس فقط).'}
+                      </span>
+                    </div>
+                  )
                 )}
 
                 {/* Manager Direct Cancel Action (Exclusive to System Admin at any active stage) */}
@@ -2173,34 +2608,140 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">
-                    تعيين مهندس الصيانة (مهندسون وفنيون فقط)
+                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1 flex items-center justify-between">
+                    <span>تعيين مهندس الصيانة</span>
+                    {editTechnicianId && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-600 text-white">
+                        قائد الفريق
+                      </span>
+                    )}
                   </label>
-                  <div className="space-y-1.5">
-                    <input
-                      type="text"
-                      placeholder="بحث في قائمة المهندسين والفنيين..."
-                      value={editTechSearch}
-                      onChange={(e) => setEditTechSearch(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg bg-gray-50 border border-gray-200 text-xs"
-                    />
+                  <div className="space-y-2">
+                    {!editingTicket.assigned_technician_id && (
+                      <input
+                        type="text"
+                        placeholder="بحث في قائمة المهندسين والفنيين..."
+                        value={editTechSearch}
+                        onChange={(e) => setEditTechSearch(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded-lg bg-gray-50 border border-gray-200 text-xs"
+                      />
+                    )}
                     <select
                       value={editTechnicianId}
-                      onChange={(e) => setEditTechnicianId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-semibold focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setEditTechnicianId(val);
+                        if (!val) {
+                          setEditTechnicianIds([]);
+                          setShowEditTeamMembers(false);
+                        } else {
+                          setEditTechnicianIds((prev) => [val, ...prev.filter((id) => id && id !== val)]);
+                        }
+                      }}
+                      className={`w-full px-3 py-2 rounded-xl text-xs font-semibold focus:outline-none transition-all ${
+                        editTechnicianId
+                          ? 'bg-blue-50 border-2 border-blue-500 text-blue-950 focus:ring-2 focus:ring-blue-500'
+                          : 'bg-white border border-gray-200 focus:ring-2 focus:ring-[#4A90D9]'
+                      }`}
                     >
-                      <option value="">-- غير معين (شاغر) --</option>
+                      <option value="">-- غير معين (شاغر / إلغاء التعيين) --</option>
                       {qualifiedEngineers
-                        .filter((emp) =>
-                          emp.full_name.toLowerCase().includes(editTechSearch.toLowerCase()) ||
-                          (emp.position?.name && emp.position.name.toLowerCase().includes(editTechSearch.toLowerCase()))
-                        )
+                        .filter((emp) => {
+                          if (editingTicket.assigned_technician_id) {
+                            return emp.id === editingTicket.assigned_technician_id;
+                          }
+                          return (
+                            emp.full_name.toLowerCase().includes(editTechSearch.toLowerCase()) ||
+                            (emp.position?.name && emp.position.name.toLowerCase().includes(editTechSearch.toLowerCase()))
+                          );
+                        })
                         .map((emp) => (
                           <option key={emp.id} value={emp.id}>
                             {emp.full_name} {emp.position ? `(${emp.position.name})` : ''}
                           </option>
                         ))}
                     </select>
+
+                    {/* Exclusive to System Admin: Optional multi-engineer team members */}
+                    {userRole === 'system_admin' && !editingTicket.assigned_technician_id && editTechnicianId && (
+                      <div className="space-y-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setShowEditTeamMembers(!showEditTeamMembers)}
+                          className="text-[11px] font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1 cursor-pointer"
+                        >
+                          <Users className="w-3.5 h-3.5" />
+                          <span>
+                            {showEditTeamMembers
+                              ? 'إخفاء اختيار أعضاء الفريق الإضافيين'
+                              : `إضافة أعضاء فريق مع القائد (اختياري${editTechnicianIds.length > 1 ? ` - ${editTechnicianIds.length - 1} محدد` : ''})`}
+                          </span>
+                        </button>
+
+                        {showEditTeamMembers && (
+                          <div className="p-2.5 rounded-xl bg-gray-50 border border-gray-200 space-y-1.5 max-h-36 overflow-y-auto">
+                            <span className="text-[10px] text-gray-500 block">
+                              قائد الفريق باللون الأزرق (مخوّل بالتعديل)، والأعضاء الإضافيون للقراءة فقط:
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {qualifiedEngineers
+                                .filter((emp) => emp.id !== editTechnicianId)
+                                .map((emp) => {
+                                  const isMember = editTechnicianIds.includes(emp.id);
+                                  return (
+                                    <button
+                                      key={emp.id}
+                                      type="button"
+                                      onClick={() => {
+                                        setEditTechnicianIds((prev) =>
+                                          prev.includes(emp.id)
+                                            ? prev.filter((id) => id !== emp.id)
+                                            : [editTechnicianId, ...prev.filter((id) => id && id !== editTechnicianId), emp.id]
+                                        );
+                                      }}
+                                      className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                                        isMember
+                                          ? 'bg-slate-800 text-white border-slate-900'
+                                          : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-100'
+                                      }`}
+                                    >
+                                      {isMember ? `✓ ${emp.full_name}` : `+ ${emp.full_name}`}
+                                    </button>
+                                  );
+                                })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {editingTicket.assigned_technician_id && (
+                      <div className="space-y-1">
+                        {editTechnicianIds.length > 1 && (
+                          <div className="flex flex-wrap gap-1">
+                            {editTechnicianIds.map((id, idx) => {
+                              const emp = employees.find((e) => e.id === id);
+                              if (!emp) return null;
+                              return (
+                                <span
+                                  key={id}
+                                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold ${
+                                    idx === 0
+                                      ? 'bg-blue-600 text-white'
+                                      : 'bg-slate-100 text-slate-700 border border-slate-200'
+                                  }`}
+                                >
+                                  {idx === 0 ? `قائد: ${emp.full_name}` : `${emp.full_name} (قراءة فقط)`}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                        <span className="text-[10px] text-amber-700 block">
+                          إلغاء التعيين يعيد حالة التذكرة إلى (مقدمة) لتصبح شاغرة من جديد.
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -2248,20 +2789,30 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden animate-in fade-in duration-150">
           <form
             onSubmit={handleCreateTicket}
-            className="glass-card-t1 rounded-t-3xl sm:rounded-3xl max-w-lg w-full max-h-[92vh] sm:max-h-[88vh] flex flex-col border border-white/80 shadow-2xl overflow-hidden bg-white/95 sm:bg-white/90 backdrop-blur-xl animate-in slide-in-from-bottom-4 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200"
+            className="glass-card-t1 rounded-t-3xl sm:rounded-3xl max-w-xl sm:max-w-2xl w-full max-h-[92vh] sm:max-h-[90vh] flex flex-col border border-white/80 shadow-2xl overflow-hidden bg-white/95 sm:bg-white/90 backdrop-blur-xl animate-in slide-in-from-bottom-4 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200"
           >
             <div className="shrink-0 px-4 py-3 sm:px-6 sm:py-4 border-b border-gray-100/90 bg-white/90 flex items-center justify-between">
-              <h3 className="text-base sm:text-lg font-black text-[#1A1A2E]">فتح بلاغ صيانة جديد</h3>
+              <div className="flex items-baseline gap-2 flex-wrap">
+                <h3 className="text-base sm:text-lg font-black text-[#1A1A2E]">فتح بلاغ صيانة جديد</h3>
+                <span className="text-xs sm:text-sm font-bold text-[#4A90D9]">[تذكرة صيانة]</span>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="p-1.5 rounded-xl hover:bg-gray-100 text-gray-500 active:scale-95 transition-all"
+                className="p-1.5 rounded-xl hover:bg-gray-100 text-gray-500 active:scale-95 transition-all cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3.5 text-xs">
+              {createError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
+                  <span>{createError}</span>
+                </div>
+              )}
+
               {/* Requester / Owner & Actual Submitter Fields */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-2xl bg-blue-50/50 border border-blue-100">
                 <div>
@@ -2276,12 +2827,24 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                           type="text"
                           placeholder="بحث عن موظف بالاسم أو الرقم..."
                           value={ownerSearchQuery}
-                          onChange={(e) => setOwnerSearchQuery(e.target.value)}
+                          onChange={(e) => {
+                            const q = e.target.value;
+                            setOwnerSearchQuery(q);
+                            const matched = employees.filter(
+                              (emp) =>
+                                emp.full_name.toLowerCase().includes(q.toLowerCase()) ||
+                                emp.employee_code.toLowerCase().includes(q.toLowerCase())
+                            );
+                            if (matched.length > 0 && !matched.some((emp) => emp.id === ticketOwnerId)) {
+                              setTicketOwnerId(matched[0].id);
+                              setNewAssetId('');
+                            }
+                          }}
                           className="w-full pr-8 pl-2.5 py-1.5 rounded-xl bg-white border border-gray-200 text-xs focus:ring-1 focus:ring-[#4A90D9] focus:outline-none"
                         />
                       </div>
                       <select
-                        value={ticketOwnerId}
+                        value={selectedOwner?.id || ticketOwnerId}
                         onChange={(e) => {
                           setTicketOwnerId(e.target.value);
                           setNewAssetId('');
@@ -2306,12 +2869,12 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   ) : (
                     <div>
                       <select
-                        value={ticketOwnerId}
+                        value={selectedOwner?.id || ticketOwnerId}
                         disabled
                         className="w-full px-3 py-2.5 rounded-xl bg-gray-100/90 border border-gray-200 text-xs font-bold text-[#1A1A2E] cursor-not-allowed"
                       >
                         <option value={currentUserEmployee?.id || myEmpId}>
-                          {currentUserEmployee?.full_name || currentUser?.employee?.full_name || 'مختص'} ({orgUnits.find((u) => u.id === currentUserEmployee?.organizational_unit_id)?.name || 'مختص'})
+                          {actualReporterDisplayName} ({orgUnits.find((u) => u.id === currentUserEmployee?.organizational_unit_id)?.name || 'مختص'})
                         </option>
                       </select>
                       <span className="text-[10px] text-gray-400 mt-0.5 block">يظهر اسمك تلقائياً كصاحب البلاغ</span>
@@ -2326,7 +2889,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   <input
                     type="text"
                     readOnly
-                    value={currentUserEmployee?.full_name || currentUser?.employee?.full_name || 'المستخدم الحالي'}
+                    value={actualReporterDisplayName}
                     className="w-full px-3 py-2.5 rounded-xl bg-gray-100/90 border border-gray-200 text-xs font-bold text-[#1A1A2E] cursor-default"
                   />
                   <span className="text-[10px] text-blue-600 mt-0.5 block">المستخدم الفعلي القائم بتسجيل البلاغ</span>
@@ -2360,44 +2923,126 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">درجة الأولوية</label>
-                  <select
-                    value={newPriority}
-                    onChange={(e) => setNewPriority(e.target.value as TicketPriority)}
-                    className="w-full px-3 py-2.5 rounded-xl bg-white border border-gray-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
-                  >
-                    <option value="low">منخفضة</option>
-                    <option value="medium">متوسطة</option>
-                    <option value="high">عالية</option>
-                    <option value="critical">حرجة</option>
-                  </select>
+              {/* Priority & Category: Single-line visible color-coded button rows */}
+              <div className="space-y-2.5 p-3 rounded-2xl bg-slate-50/70 border border-gray-200/70">
+                {/* Priority single line */}
+                <div className="flex flex-nowrap items-center gap-2 min-w-0">
+                  <span className="text-[11px] sm:text-xs font-bold text-[#1A1A2E] shrink-0 whitespace-nowrap w-20 sm:w-24">
+                    درجة الأولوية
+                  </span>
+                  <div className="flex flex-nowrap items-center gap-1.5 flex-1 min-w-0 overflow-x-auto py-0.5">
+                    {(
+                      [
+                        {
+                          value: 'low',
+                          label: 'منخفضة',
+                          dot: 'bg-slate-400',
+                          activeClass: 'bg-slate-600 text-white border-slate-600 shadow-sm',
+                          inactiveClass: 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100',
+                        },
+                        {
+                          value: 'medium',
+                          label: 'متوسطة',
+                          dot: 'bg-blue-500',
+                          activeClass: 'bg-blue-600 text-white border-blue-600 shadow-sm',
+                          inactiveClass: 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100',
+                        },
+                        {
+                          value: 'high',
+                          label: 'عالية',
+                          dot: 'bg-orange-500',
+                          activeClass: 'bg-orange-500 text-white border-orange-500 shadow-sm',
+                          inactiveClass: 'bg-orange-50 text-orange-700 border-orange-200 hover:bg-orange-100',
+                        },
+                        {
+                          value: 'critical',
+                          label: 'حرجة',
+                          dot: 'bg-rose-500',
+                          activeClass: 'bg-rose-600 text-white border-rose-600 shadow-sm',
+                          inactiveClass: 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100',
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const isActive = newPriority === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setNewPriority(opt.value)}
+                          className={`shrink-0 sm:flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all cursor-pointer active:scale-95 ${
+                            isActive ? opt.activeClass : opt.inactiveClass
+                          }`}
+                        >
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${isActive ? 'bg-white' : opt.dot}`} />
+                          <span>{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                <div>
-                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">التصنيف</label>
-                  <select
-                    value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl bg-white border border-gray-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
-                  >
-                    <option value="أجهزة وطرفيات">أجهزة وطرفيات</option>
-                    <option value="شبكات واتصالات">شبكات واتصالات</option>
-                    <option value="أنظمة وبرمجيات">أنظمة وبرمجيات</option>
-                    <option value="طابعات ومستلزمات">طابعات ومستلزمات</option>
-                  </select>
+                {/* Category single line */}
+                <div className="flex flex-nowrap items-center gap-2 min-w-0">
+                  <span className="text-[11px] sm:text-xs font-bold text-[#1A1A2E] shrink-0 whitespace-nowrap w-20 sm:w-24">
+                    التصنيف
+                  </span>
+                  <div className="flex flex-nowrap items-center gap-1.5 flex-1 min-w-0 overflow-x-auto py-0.5">
+                    {(
+                      [
+                        {
+                          value: 'أجهزة وطرفيات',
+                          icon: Monitor,
+                          activeClass: 'bg-blue-600 text-white border-blue-600 shadow-sm',
+                          inactiveClass: 'bg-blue-50 text-blue-800 border-blue-200/80 hover:bg-blue-100',
+                        },
+                        {
+                          value: 'شبكات واتصالات',
+                          icon: Wifi,
+                          activeClass: 'bg-cyan-600 text-white border-cyan-600 shadow-sm',
+                          inactiveClass: 'bg-cyan-50 text-cyan-800 border-cyan-200/80 hover:bg-cyan-100',
+                        },
+                        {
+                          value: 'أنظمة وبرمجيات',
+                          icon: Laptop,
+                          activeClass: 'bg-purple-600 text-white border-purple-600 shadow-sm',
+                          inactiveClass: 'bg-purple-50 text-purple-800 border-purple-200/80 hover:bg-purple-100',
+                        },
+                        {
+                          value: 'طابعات ومستلزمات',
+                          icon: Printer,
+                          activeClass: 'bg-amber-500 text-white border-amber-500 shadow-sm',
+                          inactiveClass: 'bg-amber-50 text-amber-800 border-amber-200/80 hover:bg-amber-100',
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const IconComp = opt.icon;
+                      const isActive = newCategory === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setNewCategory(opt.value)}
+                          className={`shrink-0 sm:flex-1 flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl border text-[10px] sm:text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer active:scale-95 ${
+                            isActive ? opt.activeClass : opt.inactiveClass
+                          }`}
+                        >
+                          <IconComp className="w-3 h-3 shrink-0" />
+                          <span>{opt.value}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1">
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
                   <label className="text-xs font-bold text-[#1A1A2E]">
-                    الجهاز المقدم البلاغ لأجله (المرتبط بإدارة أو دائرة صاحب البلاغ)
+                    الجهاز المقدم الطلب لأجله (دائرة / إدارة / قسم صاحب البلاغ)
                   </label>
-                  {ownerUnit && (
+                  {selectedOwner && (
                     <span className="text-[10px] font-bold text-[#4A90D9] bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-100">
-                      أجهزة {ownerUnit.name} ({availableAssetsForOwner.length} جهاز)
+                      {ownerUnit ? `أجهزة ${ownerUnit.name}` : `أجهزة ${selectedOwner.full_name}`} ({availableAssetsForOwner.length} جهاز)
                     </span>
                   )}
                 </div>
@@ -2409,10 +3054,13 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   <option value="">-- بدون ارتباط بأصل محدد --</option>
                   {availableAssetsForOwner.map((a) => {
                     const assignedColleague = employees.find((e) => e.id === a.assigned_employee_id);
+                    const assetUnit = orgUnits.find((u) => u.id === a.organizational_unit_id);
                     const isColleague = assignedColleague && assignedColleague.id !== selectedOwner?.id;
                     return (
                       <option key={a.id} value={a.id}>
-                        {a.display_name} ({a.asset_tag}) {isColleague ? ` - [خاص بالزميل: ${assignedColleague.full_name}]` : ''}
+                        {a.display_name} ({a.asset_tag})
+                        {isColleague ? ` - [الموظف: ${assignedColleague.full_name}]` : ''}
+                        {!assignedColleague && assetUnit ? ` - [${assetUnit.name}]` : ''}
                       </option>
                     );
                   })}
@@ -2422,14 +3070,14 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                 {(() => {
                   const chosenAsset = assets.find((a) => a.id === newAssetId);
                   const assignedColleague = employees.find((e) => e.id === chosenAsset?.assigned_employee_id);
-                  if (chosenAsset && assignedColleague && assignedColleague.id !== (currentUserEmployee?.id || myEmpId)) {
+                  if (chosenAsset && assignedColleague && assignedColleague.id !== selectedOwner?.id) {
                     return (
                       <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
                         <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                         <div>
-                          <span className="font-bold">تقديم بلاغ لجهاز زميل:</span>
+                          <span className="font-bold">جهاز ضمن وحدة صاحب البلاغ:</span>
                           <span className="block text-[11px] mt-0.5">
-                            تم اختيار جهاز الزميل (<strong>{assignedColleague.full_name}</strong>)، وسيتم تسجيل اسمك كمقدم البلاغ الفعلي ({currentUserEmployee?.full_name || currentUser?.employee?.full_name || 'مقدم البلاغ'}).
+                            الجهاز المختار مخصص للموظف (<strong>{assignedColleague.full_name}</strong>) في نفس دائرة/إدارة/قسم صاحب البلاغ، وسيتم تسجيل اسمك كمقدم البلاغ الفعلي ({actualReporterDisplayName}).
                           </span>
                         </div>
                       </div>
@@ -2438,22 +3086,23 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   return null;
                 })()}
               </div>
-            </div>
 
-            <div className="shrink-0 p-3 sm:p-4 border-t border-gray-100/90 bg-white/90 flex flex-col-reverse sm:flex-row gap-2">
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(false)}
-                className="w-full sm:w-auto px-4 py-2.5 rounded-xl glass-button-t4 text-xs font-semibold"
-              >
-                إلغاء
-              </button>
-              <button
-                type="submit"
-                className="w-full sm:flex-1 py-2.5 rounded-xl bg-[#4A90D9] text-white text-xs font-bold hover:bg-[#3b7dc1] active:scale-95 transition-all shadow-md shadow-[#4A90D9]/20"
-              >
-                إنشاء البلاغ محلياً
-              </button>
+              {/* Action buttons placed at the end of the scrollable form (not pinned/fixed) in a single row */}
+              <div className="pt-3 mt-2 border-t border-gray-100/90 flex flex-row items-center gap-2.5">
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-[#4A90D9] text-white text-xs font-bold hover:bg-[#3b7dc1] active:scale-95 transition-all shadow-md shadow-[#4A90D9]/20 cursor-pointer"
+                >
+                  إنشاء البلاغ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateModal(false)}
+                  className="px-5 py-2.5 rounded-xl glass-button-t4 text-xs font-semibold cursor-pointer"
+                >
+                  إلغاء
+                </button>
+              </div>
             </div>
           </form>
         </div>

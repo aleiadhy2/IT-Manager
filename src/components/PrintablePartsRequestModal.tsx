@@ -20,6 +20,7 @@ interface PrintablePartsRequestModalProps {
     | (MaintenanceTicket & {
         requester?: any;
         technician?: any;
+        technicians?: any[];
         asset?: any;
         partRequests?: any[];
       })
@@ -43,35 +44,58 @@ export const PrintablePartsRequestModal: React.FC<PrintablePartsRequestModalProp
   if (!isOpen || !ticket) return null;
 
   const currentUser = db.getCurrentUser();
+  const allEmployees = db.getEmployees();
   const exporterName =
     currentUser?.employee?.full_name ||
-    db.getEmployees().find((e) => e.id === currentUser?.employee_id || e.id === currentUser?.id)?.full_name ||
+    allEmployees.find((e) => e.id === currentUser?.employee_id || e.id === currentUser?.id)?.full_name ||
     'مدير النظام';
 
+  // Team member names in assignment order (Leader placed first, without any role/title suffixes)
+  const orderedTeamNames: string[] = (() => {
+    if (Array.isArray(ticket.technicians) && ticket.technicians.length > 0) {
+      return ticket.technicians.map((t: any) => t?.full_name).filter(Boolean);
+    }
+    if (Array.isArray(ticket.assigned_technician_ids) && ticket.assigned_technician_ids.length > 0) {
+      return ticket.assigned_technician_ids
+        .map((id) => allEmployees.find((e) => e.id === id)?.full_name)
+        .filter((n): n is string => Boolean(n));
+    }
+    return ticket.technician?.full_name ? [ticket.technician.full_name] : [];
+  })();
+
   // Format parts list with: name, quantityRequested, quantityApproved
+  // Ignore cancelled requests; preserve previously approved requests and active pending requests
   let partsToDisplay: {
     name: string;
     quantityRequested: number;
     quantityApproved: number | string;
   }[] = [];
 
-  const latestReq =
-    ticket.partRequests && ticket.partRequests.length > 0
-      ? ticket.partRequests[ticket.partRequests.length - 1]
-      : null;
+  const activeReqs = (ticket.partRequests || []).filter((pr: any) => pr.status !== 'cancelled');
+  const validReqs = activeReqs.filter(
+    (pr: any) => pr.status === 'approved' || pr.status === 'partially_approved' || pr.status === 'pending'
+  );
+  const reqsForReport =
+    validReqs.length > 0
+      ? validReqs
+      : ticket.status === 'parts_rejected' && activeReqs.length > 0
+      ? [activeReqs[activeReqs.length - 1]]
+      : [];
 
-  if (latestReq && latestReq.lines && latestReq.lines.length > 0) {
-    partsToDisplay = latestReq.lines.map((l: any) => {
-      const inv = inventoryItems.find((i) => i.id === l.inventory_item_id);
-      return {
-        name: inv?.name_ar || l.inventory_item_id,
-        quantityRequested: l.quantity_requested,
-        quantityApproved:
-          l.quantity_approved !== null && l.quantity_approved !== undefined
-            ? l.quantity_approved
-            : 'بانتظار الاعتماد',
-      };
-    });
+  if (reqsForReport.length > 0) {
+    partsToDisplay = reqsForReport.flatMap((req: any) =>
+      (req.lines || []).map((l: any) => {
+        const inv = inventoryItems.find((i) => i.id === l.inventory_item_id);
+        return {
+          name: inv?.name_ar || l.inventory_item_id,
+          quantityRequested: l.quantity_requested,
+          quantityApproved:
+            l.quantity_approved !== null && l.quantity_approved !== undefined
+              ? l.quantity_approved
+              : 'بانتظار الاعتماد',
+        };
+      })
+    );
   } else if (highlightLines && highlightLines.length > 0) {
     partsToDisplay = highlightLines.map((line) => {
       const inv = inventoryItems.find((i) => i.id === line.itemId);
@@ -321,9 +345,11 @@ export const PrintablePartsRequestModal: React.FC<PrintablePartsRequestModalProp
                 {/* 3. Assigned Engineer + Current Status together in a single line with medium-opacity vertical divider */}
                 <div className="grid grid-cols-2 p-1.5 bg-gray-50 border border-gray-200 rounded-md text-[8.5px]">
                   <div className="pl-2 border-l border-gray-400/50">
-                    <span className="text-gray-500 text-[8px] block">المهندس المسؤول:</span>
-                    <span className="font-extrabold text-gray-900 text-[9px] block truncate">
-                      {ticket.technician?.full_name || 'غير معين بعد'}
+                    <span className="text-gray-500 text-[8px] block">
+                      {orderedTeamNames.length > 1 ? 'فريق الصيانة:' : 'المهندس المسؤول:'}
+                    </span>
+                    <span className="font-extrabold text-gray-900 text-[9px] block leading-snug break-words">
+                      {orderedTeamNames.length > 0 ? orderedTeamNames.join('، ') : 'غير معين بعد'}
                     </span>
                   </div>
 
@@ -344,56 +370,50 @@ export const PrintablePartsRequestModal: React.FC<PrintablePartsRequestModalProp
                 </div>
               </div>
 
-              {/* Parts Table: Single line header + columns (Name with majority space, requested qty, approved qty) */}
-              <div className="mt-2 space-y-1">
-                <div className="flex items-center justify-between text-[9px]">
-                  <h4 className="font-black text-gray-900 whitespace-nowrap">
-                    جدول قطع الغيار
-                  </h4>
-                  <span className="text-[8px] font-bold text-gray-500">
-                    عدد الأصناف: {partsToDisplay.length}
-                  </span>
-                </div>
+              {/* Parts Table: Only shown when there is at least one part item */}
+              {partsToDisplay.length > 0 && (
+                <div className="mt-2 space-y-1">
+                  <div className="flex items-center justify-between text-[9px]">
+                    <h4 className="font-black text-gray-900 whitespace-nowrap">
+                      جدول قطع الغيار
+                    </h4>
+                    <span className="text-[8px] font-bold text-gray-500">
+                      عدد الأصناف: {partsToDisplay.length}
+                    </span>
+                  </div>
 
-                <div className="border border-gray-300 rounded-md overflow-hidden">
-                  <table className="w-full text-right border-collapse text-[8.5px]">
-                    <thead className="bg-gray-100 text-gray-700 font-bold border-b border-gray-300 text-[8px]">
-                      <tr>
-                        <th className="p-1 border-l border-gray-300 w-6 text-center">م</th>
-                        <th className="p-1 border-l border-gray-300">اسم القطعة</th>
-                        <th className="p-1 text-center w-12 border-l border-gray-300">الكمية المطلوبة</th>
-                        <th className="p-1 text-center w-12" style={{ backgroundColor: 'rgba(162, 210, 255, 0.4)' }}>الكمية المعتمدة</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-200">
-                      {partsToDisplay.map((part, idx) => (
-                        <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-gray-50/60'}>
-                          <td className="p-1 text-center font-mono border-l border-gray-200 text-[8px]">
-                            {idx + 1}
-                          </td>
-                          <td className="p-1 font-bold text-gray-900 border-l border-gray-200">
-                            {part.name}
-                          </td>
-                          <td className="p-1 text-center font-mono font-bold text-blue-800 border-l border-gray-200 w-12">
-                            {part.quantityRequested}
-                          </td>
-                          <td className="p-1 text-center font-mono font-bold text-sky-950 w-12" style={{ backgroundColor: 'rgba(162, 210, 255, 0.4)' }}>
-                            {part.quantityApproved}
-                          </td>
-                        </tr>
-                      ))}
-
-                      {partsToDisplay.length === 0 && (
+                  <div className="border border-gray-300 rounded-md overflow-hidden">
+                    <table className="w-full text-right border-collapse text-[8.5px]">
+                      <thead className="bg-gray-100 text-gray-700 font-bold border-b border-gray-300 text-[8px]">
                         <tr>
-                          <td colSpan={4} className="p-2 text-center text-gray-400 text-[8px]">
-                            لا توجد قطع غيار مسجلة لهذه العملية
-                          </td>
+                          <th className="p-1 border-l border-gray-300 w-6 text-center">م</th>
+                          <th className="p-1 border-l border-gray-300">اسم القطعة</th>
+                          <th className="p-1 text-center w-12 border-l border-gray-300">الكمية المطلوبة</th>
+                          <th className="p-1 text-center w-12" style={{ backgroundColor: 'rgba(162, 210, 255, 0.4)' }}>الكمية المعتمدة</th>
                         </tr>
-                      )}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-gray-200">
+                        {partsToDisplay.map((part, idx) => (
+                          <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-gray-50/60'}>
+                            <td className="p-1 text-center font-mono border-l border-gray-200 text-[8px]">
+                              {idx + 1}
+                            </td>
+                            <td className="p-1 font-bold text-gray-900 border-l border-gray-200">
+                              {part.name}
+                            </td>
+                            <td className="p-1 text-center font-mono font-bold text-blue-800 border-l border-gray-200 w-12">
+                              {part.quantityRequested}
+                            </td>
+                            <td className="p-1 text-center font-mono font-bold text-sky-950 w-12" style={{ backgroundColor: 'rgba(162, 210, 255, 0.4)' }}>
+                              {part.quantityApproved}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Maintenance Operation Report section with multiline support */}
               <div className="mt-2 p-2 bg-gray-50 border border-gray-200 rounded-md space-y-1">

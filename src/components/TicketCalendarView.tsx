@@ -144,6 +144,7 @@ interface TicketCalendarViewProps {
   tickets: (MaintenanceTicket & {
     requester?: any;
     technician?: any;
+    technicians?: any[];
     asset?: any;
   })[];
   currentRole: UserRole;
@@ -277,9 +278,15 @@ export const TicketCalendarView: React.FC<TicketCalendarViewProps> = ({
       return myTickets.length > 0 ? myTickets.length : tickets.length;
     }
     if (currentRole === 'network_engineer' || currentRole === 'support_engineer') {
-      const assigned = tickets.filter(
-        (t) => t.assigned_technician_id === myEmpId || t.assigned_technician_id === myUserId
-      );
+      const assigned = tickets.filter((t) => {
+        const teamIds =
+          Array.isArray(t.assigned_technician_ids) && t.assigned_technician_ids.length > 0
+            ? t.assigned_technician_ids
+            : t.assigned_technician_id
+            ? [t.assigned_technician_id]
+            : [];
+        return teamIds.some((id) => id === myEmpId || id === myUserId);
+      });
       return assigned.length > 0 ? assigned.length : tickets.length;
     }
     return tickets.length;
@@ -643,12 +650,19 @@ export const TicketCalendarView: React.FC<TicketCalendarViewProps> = ({
                       )}
 
                       {t.technician?.full_name && (
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <User className="w-3.5 h-3.5 text-blue-600" />
-                          <span className="text-[#8E8E93]">المهندس المكلف:</span>
-                          <span className="font-bold text-[#1A1A2E]">
+                          <span className="text-[#8E8E93]">
+                            {(t.technicians?.length || 0) > 1 ? 'قائد الفريق:' : 'المهندس المكلف:'}
+                          </span>
+                          <span className="font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
                             {t.technician.full_name}
                           </span>
+                          {(t.technicians?.length || 0) > 1 && (
+                            <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
+                              +{t.technicians!.length - 1} أعضاء (قراءة فقط)
+                            </span>
+                          )}
                         </div>
                       )}
                     </div>

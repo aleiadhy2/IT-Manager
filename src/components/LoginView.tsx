@@ -275,7 +275,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       cleanInput === 'ADMIN-01' ||
       cleanInput === 'مدير النظام'
     ) {
-      const adminUser: UserType = {
+      const existingAdminUser = db.getUsers().find((u) => u.role === 'system_admin' && !u.is_deleted);
+      const existingAdminEmp = existingAdminUser
+        ? db.getEmployees().find((emp) => emp.id === existingAdminUser.employee_id || emp.id === existingAdminUser.id)
+        : undefined;
+
+      const adminUser: UserType = existingAdminUser || {
         id: 'usr-admin-system',
         employee_id: 'emp-admin-system',
         role: 'system_admin',
@@ -292,7 +297,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         server_version: 1,
         is_deleted: false,
       };
-      const adminEmp: Employee = {
+      const adminEmp: Employee = existingAdminEmp || {
         id: 'emp-admin-system',
         full_name: 'مدير النظام (المشرف العام)',
         phone_number: '',
@@ -308,7 +313,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       };
       db.setCurrentUserExplicit(adminUser, adminEmp);
       setIsLoading(false);
-      setSuccessMsg('مرحباً، مدير النظام! جارٍ تحميل لوحة التحكم...');
+      setSuccessMsg(`مرحباً، ${adminEmp.full_name}! جارٍ تحميل لوحة التحكم...`);
       setTimeout(onLoginSuccess, 700);
       return;
     }

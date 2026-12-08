@@ -291,6 +291,10 @@ export class LocalDatabase {
         }
       });
 
+      // Normalize all stored tickets to strip any accidentally persisted UI fields
+      // and ensure assigned_technician_id matches assigned_technician_ids[0]
+      this.tickets = this.tickets.map((t) => this.normalizeTicketRecord(t));
+
       const initialUser = this.users.find((u) => !u.is_deleted) || defaultAdminUser;
       const initialEmp = this.employees.find((e) => e.id === initialUser.employee_id) || defaultAdminEmp;
       this.currentUser = { ...initialUser, employee: initialEmp };
@@ -485,14 +489,67 @@ export class LocalDatabase {
     if (this.auditLogs.length > 500) this.auditLogs.pop();
   }
 
+  private stripUndefinedDeep<T>(value: T): T {
+    if (Array.isArray(value)) {
+      return value
+        .filter((v) => v !== undefined)
+        .map((v) => this.stripUndefinedDeep(v)) as unknown as T;
+    }
+    if (value && typeof value === 'object') {
+      const cleaned: Record<string, any> = {};
+      for (const [k, v] of Object.entries(value as Record<string, any>)) {
+        if (v !== undefined) {
+          cleaned[k] = this.stripUndefinedDeep(v);
+        }
+      }
+      return cleaned as T;
+    }
+    return value;
+  }
+
+  private normalizeTicketRecord(raw: any): MaintenanceTicket {
+    const cleaned = { ...raw };
+    delete cleaned.requester;
+    delete cleaned.technician;
+    delete cleaned.technicians;
+    delete cleaned.asset;
+    delete cleaned.partRequests;
+
+    let techIds: string[];
+    if (Array.isArray(cleaned.assigned_technician_ids)) {
+      techIds = [];
+      cleaned.assigned_technician_ids.forEach((id: any) => {
+        if (typeof id === 'string') {
+          const trimmed = id.trim();
+          if (trimmed && !techIds.includes(trimmed)) {
+            techIds.push(trimmed);
+          }
+        }
+      });
+    } else {
+      techIds =
+        typeof cleaned.assigned_technician_id === 'string' && cleaned.assigned_technician_id.trim()
+          ? [cleaned.assigned_technician_id.trim()]
+          : [];
+    }
+
+    cleaned.assigned_technician_ids = techIds;
+    cleaned.assigned_technician_id = techIds[0] || null;
+    return this.stripUndefinedDeep(cleaned) as MaintenanceTicket;
+  }
+
   private enqueueSync(entity_type: string, entity_id: string, operation_type: 'create' | 'update' | 'soft_delete', payload: any, base_version: number = 0) {
     const currentUserId = this.currentUser?.id || this.currentUser?.employee_id || 'system_admin';
+    const cleanPayload =
+      entity_type === 'maintenance_tickets' && operation_type !== 'soft_delete'
+        ? this.normalizeTicketRecord(payload)
+        : this.stripUndefinedDeep(payload);
     const item: SyncQueueItem = {
       id: generateUUID(),
       entity_type,
       entity_id,
       operation_type,
-      payload_json: JSON.stringify(payload),
+      payload_json: JSON.stringify(cleanPayload),
       idempotency_key: `${entity_type}_${entity_id}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       base_server_version: base_version,
       status: 'pending',
@@ -879,6 +936,11 @@ export class LocalDatabase {
     this.tickets.forEach((t) => {
       if (t.requester_employee_id) linkedEmpIds.add(t.requester_employee_id);
       if (t.assigned_technician_id) linkedEmpIds.add(t.assigned_technician_id);
+      if (Array.isArray(t.assigned_technician_ids)) {
+        t.assigned_technician_ids.forEach((id) => {
+          if (id) linkedEmpIds.add(id);
+        });
+      }
     });
 
     this.assets.forEach((a) => {
@@ -1917,26 +1979,66 @@ export class LocalDatabase {
   }
 
   // --- Maintenance Tickets & State Machine ---
+  private getTicketTechnicianIds(
+    t: Pick<MaintenanceTicket, 'assigned_technician_id' | 'assigned_technician_ids'>
+  ): string[] {
+    if (Array.isArray(t.assigned_technician_ids)) {
+      const raw: string[] = [];
+      t.assigned_technician_ids.forEach((id) => {
+        if (typeof id === 'string') {
+          const trimmed = id.trim();
+          if (trimmed && !raw.includes(trimmed)) raw.push(trimmed);
+        }
+      });
+      return raw;
+    }
+    return t.assigned_technician_id ? [t.assigned_technician_id] : [];
+  }
+
+  public getRawTickets(): MaintenanceTicket[] {
+    return this.tickets
+      .filter((t) => !t.is_deleted)
+      .map((t) => this.normalizeTicketRecord(t));
+  }
+
+  public getTicketPartRequests(ticketId?: string): TicketPartRequest[] {
+    return this.ticketPartRequests.filter((pr) => (!ticketId || pr.ticket_id === ticketId));
+  }
+
   public getTickets(): (MaintenanceTicket & {
     requester?: Employee;
     technician?: Employee;
+    technicians?: Employee[];
     asset?: Asset;
     partRequests?: TicketPartRequest[];
   })[] {
     return this.tickets
       .filter((t) => !t.is_deleted)
-      .map((t) => ({
-        ...t,
-        requester: this.employees.find((e) => e.id === t.requester_employee_id),
-        technician: this.employees.find((e) => e.id === t.assigned_technician_id),
-        asset: this.assets.find((a) => a.id === t.asset_id),
-        partRequests: this.ticketPartRequests.filter((pr) => pr.ticket_id === t.id),
-      }));
+      .map((t) => {
+        const techIds = this.getTicketTechnicianIds(t);
+        const leaderId = techIds[0] || null;
+        const technicians = techIds
+          .map((id) => this.employees.find((e) => e.id === id))
+          .filter((e): e is Employee => Boolean(e));
+        return {
+          ...t,
+          assigned_technician_id: leaderId,
+          assigned_technician_ids: techIds,
+          requester: this.employees.find((e) => e.id === t.requester_employee_id),
+          technician: leaderId ? this.employees.find((e) => e.id === leaderId) : undefined,
+          technicians,
+          asset: this.assets.find((a) => a.id === t.asset_id),
+          partRequests: this.ticketPartRequests.filter(
+            (pr) => pr.ticket_id === t.id && pr.status !== 'cancelled'
+          ),
+        };
+      });
   }
 
   public getTicketById(id: string): (MaintenanceTicket & {
     requester?: Employee;
     technician?: Employee;
+    technicians?: Employee[];
     asset?: Asset;
     partRequests?: TicketPartRequest[];
   }) | null {
@@ -1944,9 +2046,14 @@ export class LocalDatabase {
     return list.find((t) => t.id === id) || null;
   }
 
-  public assignTicket(ticketId: string, technicianId: string | null, note?: string): MaintenanceTicket & {
+  public assignTicket(
+    ticketId: string,
+    technicianIdOrIds: string | string[] | null,
+    note?: string
+  ): MaintenanceTicket & {
     requester?: Employee;
     technician?: Employee;
+    technicians?: Employee[];
     asset?: Asset;
     partRequests?: TicketPartRequest[];
   } {
@@ -1954,16 +2061,89 @@ export class LocalDatabase {
     const idx = this.tickets.findIndex((t) => t.id === ticketId);
     if (idx === -1) throw new Error('تذكرة الصيانة غير موجودة');
     const old = this.tickets[idx];
-    const tech = technicianId ? this.employees.find((e) => e.id === technicianId) : null;
-    const actionDesc = tech ? `تعيين المهندس: ${tech.full_name}` : 'إلغاء تعيين المهندس';
+    const role = this.currentUser?.role || 'system_admin';
+
+    const ids: string[] = [];
+    if (Array.isArray(technicianIdOrIds)) {
+      technicianIdOrIds.forEach((id) => {
+        if (id && !ids.includes(id)) ids.push(id);
+      });
+    } else if (technicianIdOrIds) {
+      ids.push(technicianIdOrIds);
+    }
+
+    const oldIds = this.getTicketTechnicianIds(old);
+    const isUnassigning = oldIds.length > 0 && ids.length === 0;
+
+    if (ids.length > 1 && role !== 'system_admin') {
+      throw new Error('تعيين أكثر من مهندس (فريق عمل) مقتصر حصرياً على صلاحية مدير النظام');
+    }
+
+    if (isUnassigning && role !== 'system_admin' && role !== 'approval_authority') {
+      throw new Error('إلغاء تعيين المهندس مقتصر على مدير النظام فقط');
+    }
+
+    if (ids.length > 0 && oldIds.length > 0) {
+      throw new Error('التذكرة معينة بالفعل؛ يجب إلغاء التعيين أولاً لتصبح شاغرة قبل تعيين مهندس أو فريق آخر');
+    }
+
+    if (ids.length > 0 && (role === 'network_engineer' || role === 'support_engineer')) {
+      const myIds = new Set([this.currentUser?.employee_id, this.currentUser?.id].filter(Boolean));
+      if (ids.length !== 1 || !myIds.has(ids[0])) {
+        throw new Error('يمكن للمهندس استلام التذكرة الشاغرة باسمه فقط');
+      }
+    }
+
+    const leaderId = ids[0] || null;
+    const leaderTech = leaderId ? this.employees.find((e) => e.id === leaderId) : null;
+    const memberNames = ids
+      .slice(1)
+      .map((id) => this.employees.find((e) => e.id === id)?.full_name)
+      .filter(Boolean)
+      .join('، ');
+
+    const nextStatus: TicketStatus = isUnassigning ? 'submitted' : old.status;
+    const actionDesc =
+      ids.length > 1
+        ? `تعيين فريق صيانة (${ids.length} مهندسين) - قائد الفريق: ${leaderTech?.full_name || leaderId}`
+        : leaderTech
+        ? `تعيين المهندس: ${leaderTech.full_name}`
+        : isUnassigning
+        ? 'إلغاء تعيين المهندس وإعادة الحالة إلى مقدمة'
+        : 'إلغاء تعيين المهندس';
+    const historyNote =
+      note ||
+      (ids.length > 1 && memberNames
+        ? `قائد الفريق: ${leaderTech?.full_name || ''} | الأعضاء (قراءة فقط): ${memberNames}`
+        : isUnassigning
+        ? 'تم إلغاء تعيين المهندس وإعادة التذكرة لحالة مقدمة'
+        : actionDesc);
     const now = Date.now();
+
+    if (isUnassigning) {
+      // Cancel all unapproved part requests; preserve previously approved part requests & their reservations
+      this.ticketPartRequests.forEach((pr) => {
+        if (pr.ticket_id !== ticketId) return;
+        if (pr.status !== 'approved' && pr.status !== 'partially_approved' && pr.status !== 'cancelled') {
+          pr.status = 'cancelled';
+          pr.reviewed_by = this.currentUser?.id || 'admin';
+          pr.reviewed_at = now;
+          pr.review_notes = 'تم إلغاء طلب قطع الغيار تلقائياً لإلغاء تعيين المهندس';
+          this.enqueueSync('ticket_part_requests', pr.id, 'update', pr, pr.server_version);
+        }
+      });
+    }
+
     const updated: MaintenanceTicket = {
       ...old,
-      assigned_technician_id: technicianId || null,
+      assigned_technician_id: leaderId,
+      assigned_technician_ids: ids,
+      status: nextStatus,
+      ...(isUnassigning ? { completion_rating: null, return_reason: null } : {}),
       updated_at: now,
     };
     this.tickets[idx] = updated;
-    this.addTicketHistory(ticketId, old.status, old.status, actionDesc, note || actionDesc);
+    this.addTicketHistory(ticketId, old.status, nextStatus, actionDesc, historyNote);
     this.logAudit('UPDATE', 'maintenance_tickets', ticketId, old, updated);
     this.enqueueSync('maintenance_tickets', ticketId, 'update', updated, old.server_version);
     this.notify();
@@ -1977,6 +2157,10 @@ export class LocalDatabase {
     let saved: MaintenanceTicket;
 
     if (isNew) {
+      const initTechIds = this.getTicketTechnicianIds({
+        assigned_technician_id: ticket.assigned_technician_id || null,
+        assigned_technician_ids: ticket.assigned_technician_ids || null,
+      });
       const ticketNum = `TK-${new Date().getFullYear()}-${(this.tickets.length + 1).toString().padStart(5, '0')}`;
       saved = {
         id: generateUUID(),
@@ -1988,7 +2172,8 @@ export class LocalDatabase {
         priority: ticket.priority || 'medium',
         issue_category: ticket.issue_category || 'أجهزة وطرفيات',
         status: 'submitted',
-        assigned_technician_id: ticket.assigned_technician_id || null,
+        assigned_technician_id: initTechIds[0] || null,
+        assigned_technician_ids: initTechIds,
         manager_notes: ticket.manager_notes || null,
         completion_summary: null,
         completion_rating: null,
@@ -2029,8 +2214,62 @@ export class LocalDatabase {
         }
       }
 
-      saved = { ...old, ...ticket, updated_at: now };
+      const oldIds = this.getTicketTechnicianIds(old);
+      const incomingTechProvided =
+        ticket.assigned_technician_ids !== undefined || ticket.assigned_technician_id !== undefined;
+      const incomingIds = incomingTechProvided
+        ? this.getTicketTechnicianIds({
+            assigned_technician_id:
+              ticket.assigned_technician_ids !== undefined
+                ? ticket.assigned_technician_ids?.[0] || null
+                : ticket.assigned_technician_id ?? null,
+            assigned_technician_ids: ticket.assigned_technician_ids,
+          })
+        : oldIds;
+
+      if (incomingIds.length > 1 && currentRole !== 'system_admin') {
+        throw new Error('تعيين أكثر من مهندس (فريق عمل) مقتصر حصرياً على صلاحية مدير النظام');
+      }
+
+      const isUnassigning = oldIds.length > 0 && incomingTechProvided && incomingIds.length === 0;
+      const sameAssignment =
+        incomingIds.length === oldIds.length && incomingIds.every((id, i) => id === oldIds[i]);
+      if (incomingTechProvided && incomingIds.length > 0 && oldIds.length > 0 && !sameAssignment) {
+        throw new Error('التذكرة معينة بالفعل لمهندس؛ يجب إلغاء التعيين أولاً لتصبح شاغرة قبل تعيين مهندس أو فريق آخر');
+      }
+
+      if (isUnassigning) {
+        this.ticketPartRequests.forEach((pr) => {
+          if (pr.ticket_id !== old.id) return;
+          if (pr.status !== 'approved' && pr.status !== 'partially_approved' && pr.status !== 'cancelled') {
+            pr.status = 'cancelled';
+            pr.reviewed_by = this.currentUser?.id || 'admin';
+            pr.reviewed_at = now;
+            pr.review_notes = 'تم إلغاء طلب قطع الغيار تلقائياً لإلغاء تعيين المهندس';
+            this.enqueueSync('ticket_part_requests', pr.id, 'update', pr, pr.server_version);
+          }
+        });
+      }
+
+      saved = {
+        ...old,
+        ...ticket,
+        assigned_technician_id: incomingIds[0] || null,
+        assigned_technician_ids: incomingIds,
+        status: isUnassigning ? 'submitted' : old.status,
+        ...(isUnassigning ? { completion_rating: null, return_reason: null } : {}),
+        updated_at: now,
+      };
       this.tickets[idx] = saved;
+      if (isUnassigning) {
+        this.addTicketHistory(
+          saved.id,
+          old.status,
+          'submitted',
+          'إلغاء تعيين المهندس وإعادة الحالة إلى مقدمة',
+          'تم إلغاء تعيين المهندس وإعادة التذكرة لحالة مقدمة'
+        );
+      }
       this.logAudit('UPDATE', 'maintenance_tickets', saved.id, old, saved);
       this.enqueueSync('maintenance_tickets', saved.id, 'update', saved, old.server_version);
     }
@@ -2073,17 +2312,39 @@ export class LocalDatabase {
 
     // Guard rules based on role and transitions
     const role = this.currentUser?.role || 'system_admin';
+    const myActorIds = new Set([this.currentUser?.employee_id, this.currentUser?.id].filter(Boolean));
+    const isEngineerRole = role === 'support_engineer' || role === 'network_engineer';
+    const assignedIds = this.getTicketTechnicianIds(ticket);
+    const leaderId = assignedIds[0] || ticket.assigned_technician_id || null;
+    const isLeaderActor = Boolean(leaderId && myActorIds.has(leaderId));
+    const isMemberOnly = Boolean(leaderId && !isLeaderActor && assignedIds.some((id) => myActorIds.has(id)));
 
     switch (action) {
       case 'accept':
-        if (role !== 'system_admin' && role !== 'support_engineer' && role !== 'network_engineer') {
-          throw new Error('فقط مهندس الدعم الفني أو الشبكات أو مدير النظام يمكنه قبول التذكرة وبدء التنفيذ');
+        if (!isEngineerRole) {
+          throw new Error('لا يملك مدير النظام صلاحية تغيير حالة التذكرة إلى قيد التنفيذ؛ المهندس فقط يقوم بذلك');
+        }
+        if (leaderId && !isLeaderActor) {
+          if (isMemberOnly) {
+            throw new Error('أنت معين كعضو في الفريق (للقراءة فقط)؛ قبول التذكرة وتعديل حالتها مقتصر على قائد الفريق فقط');
+          }
+          throw new Error('هذه التذكرة معينة لمهندس آخر ولا يمكنك قبولها');
         }
         toStatus = 'in_progress';
-        ticket.assigned_technician_id = payload.technicianId || this.currentUser?.employee_id || ticket.assigned_technician_id;
+        if (!leaderId) {
+          const claimedId = payload.technicianId || this.currentUser?.employee_id || this.currentUser?.id || null;
+          ticket.assigned_technician_id = claimedId;
+          ticket.assigned_technician_ids = claimedId ? [claimedId] : [];
+        }
         break;
 
       case 'request_parts':
+        if (!isEngineerRole) {
+          throw new Error('طلب قطع الغيار مقتصر على المهندس المعين فقط');
+        }
+        if (leaderId && !isLeaderActor) {
+          throw new Error('صلاحية طلب قطع الغيار والتعديل مقتصرة على قائد الفريق فقط (التذكرة للقراءة فقط لباقي أعضاء الفريق)');
+        }
         toStatus = 'awaiting_parts_approval';
         if (payload.partLines && payload.partLines.length > 0) {
           const reqId = generateUUID();
@@ -2156,6 +2417,7 @@ export class LocalDatabase {
               }
             }
           });
+          this.enqueueSync('ticket_part_requests', pendingReq.id, 'update', pendingReq, pendingReq.server_version);
         }
         break;
 
@@ -2170,36 +2432,48 @@ export class LocalDatabase {
           pendingReqReject.reviewed_by = this.currentUser?.id || 'admin';
           pendingReqReject.reviewed_at = now;
           pendingReqReject.review_notes = payload.returnReason || payload.comment || 'تم إرجاع طلب قطع الغيار للمراجعة من قبل مدير النظام';
+          this.enqueueSync('ticket_part_requests', pendingReqReject.id, 'update', pendingReqReject, pendingReqReject.server_version);
         }
         ticket.return_reason = payload.returnReason || payload.comment || 'تم إرجاع طلب قطع الغيار للمراجعة والتعديل';
         break;
 
       case 'submit_completion':
+        if (!isEngineerRole) {
+          throw new Error('تقديم إشعار انتهاء الصيانة مقتصر على المهندس المعين فقط');
+        }
+        if (leaderId && !isLeaderActor) {
+          throw new Error('تقديم إشعار انتهاء الصيانة مقتصر على قائد الفريق فقط (التذكرة للقراءة فقط لباقي أعضاء الفريق)');
+        }
         toStatus = 'completion_submitted';
         ticket.completion_summary = payload.completionSummary || payload.comment || 'تم الانتهاء من أعمال الصيانة بنجاح';
-        // Issue reserved parts permanently from stock
-        const approvedReq = this.ticketPartRequests.find((pr) => pr.ticket_id === ticketId && (pr.status === 'approved' || pr.status === 'partially_approved'));
-        if (approvedReq && approvedReq.lines) {
+        // Issue all unissued approved reserved parts permanently from stock
+        const approvedReqs = this.ticketPartRequests.filter(
+          (pr) => pr.ticket_id === ticketId && (pr.status === 'approved' || pr.status === 'partially_approved')
+        );
+        if (approvedReqs.length > 0) {
           const defaultLoc = this.stockLocations[0]?.id || 'loc-001';
-          approvedReq.lines.forEach((l) => {
-            const qty = l.quantity_approved || 0;
-            if (qty > 0 && l.quantity_issued < qty) {
-              try {
-                this.recordTransaction({
-                  item_id: l.inventory_item_id,
-                  location_id: defaultLoc,
-                  transaction_type: 'issue',
-                  quantity: qty,
-                  reference_type: 'ticket',
-                  reference_id: ticketId,
-                  notes: `صرف فعلي لقطع صيانة التذكرة ${ticket.ticket_number}`,
-                  created_by: this.currentUser?.id || 'tech',
-                });
-                l.quantity_issued = qty;
-              } catch (e) {
-                console.warn('Issue tx warning', e);
+          approvedReqs.forEach((approvedReq) => {
+            approvedReq.lines?.forEach((l) => {
+              const qty = l.quantity_approved || 0;
+              const remainingQty = Math.max(0, qty - (l.quantity_issued || 0));
+              if (remainingQty > 0) {
+                try {
+                  this.recordTransaction({
+                    item_id: l.inventory_item_id,
+                    location_id: defaultLoc,
+                    transaction_type: 'issue',
+                    quantity: remainingQty,
+                    reference_type: 'ticket',
+                    reference_id: ticketId,
+                    notes: `صرف فعلي لقطع صيانة التذكرة ${ticket.ticket_number}`,
+                    created_by: this.currentUser?.id || 'tech',
+                  });
+                  l.quantity_issued = qty;
+                } catch (e) {
+                  console.warn('Issue tx warning', e);
+                }
               }
-            }
+            });
           });
         }
         break;
@@ -2217,7 +2491,7 @@ export class LocalDatabase {
         this.addNotification({
           user_id: ticket.requester_employee_id,
           title: `تم إغلاق البلاغ بنجاح: ${ticket.ticket_number}`,
-          message: `تم اعتماد إنجاز البلاار بنجاح بتقييم ${payload.rating}/10. شكراً لتعاونكم.`,
+          message: `تم اعتماد إنجاز البلاغ بنجاح بتقييم ${payload.rating}/10. شكراً لتعاونكم.`,
           type: 'success',
           reference_id: ticket.id,
         });
@@ -2239,24 +2513,30 @@ export class LocalDatabase {
           throw new Error('إلغاء العملية مقصور على صلاحية مدير النظام فقط');
         }
         toStatus = 'cancelled';
-        // Release any reserved inventory parts if cancellation happens after approval
-        const reservedReq = this.ticketPartRequests.find(
+        // Release any unissued reserved inventory parts if cancellation happens after approval
+        const reservedReqs = this.ticketPartRequests.filter(
           (pr) => pr.ticket_id === ticketId && (pr.status === 'approved' || pr.status === 'partially_approved')
         );
-        if (reservedReq && reservedReq.lines) {
-          reservedReq.lines.forEach((line) => {
-            const qty = line.quantity_approved || 0;
-            if (qty > 0) {
+        reservedReqs.forEach((reservedReq) => {
+          reservedReq.lines?.forEach((line) => {
+            const unissuedQty = Math.max(0, (line.quantity_approved || 0) - (line.quantity_issued || 0));
+            if (unissuedQty > 0) {
               const bal = this.inventoryBalances.find((b) => b.item_id === line.inventory_item_id);
               if (bal) {
-                bal.quantity_reserved = Math.max(0, bal.quantity_reserved - qty);
+                bal.quantity_reserved = Math.max(0, bal.quantity_reserved - unissuedQty);
               }
             }
           });
-        }
+        });
         break;
 
       case 'resubmit':
+        if (!isEngineerRole) {
+          throw new Error('لا يملك مدير النظام صلاحية إعادة التذكرة إلى قيد التنفيذ؛ المهندس فقط يقوم بذلك');
+        }
+        if (leaderId && !isLeaderActor) {
+          throw new Error('استئناف العمل مقتصر على قائد الفريق فقط (التذكرة للقراءة فقط لباقي أعضاء الفريق)');
+        }
         toStatus = 'in_progress';
         break;
     }
@@ -2318,14 +2598,27 @@ export class LocalDatabase {
    * Returns sync queue isolated strictly for the current logged-in user
    * so multiple users sharing the same phone do not see each other's operations.
    */
-  public getSyncQueue(): SyncQueueItem[] {
-    if (!this.currentUser) return [];
+  private isQueueItemForCurrentUser(q: SyncQueueItem): boolean {
+    if (!this.currentUser) return false;
+    if (!q.user_id) return true; // Legacy fallback
     const myId = this.currentUser.id;
     const myEmpId = this.currentUser.employee_id;
-    return this.syncQueue.filter((q) => {
-      if (!q.user_id) return true; // Legacy fallback
-      return q.user_id === myId || q.user_id === myEmpId;
-    });
+    if (q.user_id === myId || q.user_id === myEmpId) return true;
+    if (
+      this.currentUser.role === 'system_admin' &&
+      (q.user_id === 'usr-admin-system' ||
+        q.user_id === 'emp-admin-system' ||
+        q.user_id === 'system_admin' ||
+        q.user_id === 'admin')
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  public getSyncQueue(): SyncQueueItem[] {
+    if (!this.currentUser) return [];
+    return this.syncQueue.filter((q) => this.isQueueItemForCurrentUser(q));
   }
 
   public getSyncStats(): { pending: number; syncing: number; synced: number; conflict: number; failed: number; lastSyncAt: string } {
@@ -2341,11 +2634,8 @@ export class LocalDatabase {
   }
 
   public clearSyncedQueue() {
-    const myId = this.currentUser?.id;
-    const myEmpId = this.currentUser?.employee_id;
     this.syncQueue = this.syncQueue.filter((q) => {
-      const isMine = !q.user_id || q.user_id === myId || q.user_id === myEmpId;
-      if (isMine && q.status === 'synced') return false;
+      if (this.isQueueItemForCurrentUser(q) && q.status === 'synced') return false;
       return true;
     });
     this.notify();
@@ -2407,6 +2697,18 @@ export class LocalDatabase {
     const errors: string[] = [];
 
     try {
+      const getProtectedIds = (entityType: string): Set<string> => {
+        return new Set(
+          this.syncQueue
+            .filter(
+              (q) =>
+                q.entity_type === entityType &&
+                (q.status === 'pending' || q.status === 'syncing' || q.status === 'conflict')
+            )
+            .map((q) => q.entity_id)
+        );
+      };
+
       const collectionsToPull: Array<{
         name: string;
         label: string;
@@ -2416,9 +2718,12 @@ export class LocalDatabase {
           name: 'organizational_units',
           label: 'الوحدات التنظيمية',
           handler: (docs) => {
+            const protectedIds = getProtectedIds('organizational_units');
             docs.forEach((serverDoc) => {
+              if (protectedIds.has(serverDoc.id)) return;
               const idx = this.orgUnits.findIndex((u) => u.id === serverDoc.id);
               if (idx !== -1) {
+                if ((this.orgUnits[idx].updated_at || 0) > (serverDoc.updated_at || 0)) return;
                 this.orgUnits[idx] = { ...this.orgUnits[idx], ...serverDoc };
               } else if (!serverDoc.is_deleted) {
                 this.orgUnits.push(serverDoc);
@@ -2430,9 +2735,12 @@ export class LocalDatabase {
           name: 'job_positions',
           label: 'المسميات الوظيفية',
           handler: (docs) => {
+            const protectedIds = getProtectedIds('job_positions');
             docs.forEach((serverDoc) => {
+              if (protectedIds.has(serverDoc.id)) return;
               const idx = this.jobPositions.findIndex((p) => p.id === serverDoc.id);
               if (idx !== -1) {
+                if ((this.jobPositions[idx].updated_at || 0) > (serverDoc.updated_at || 0)) return;
                 this.jobPositions[idx] = { ...this.jobPositions[idx], ...serverDoc };
               } else if (!serverDoc.is_deleted) {
                 this.jobPositions.push(serverDoc);
@@ -2444,11 +2752,7 @@ export class LocalDatabase {
           name: 'employees',
           label: 'بيانات الموظفين',
           handler: (docs) => {
-            const pendingEmpIds = new Set(
-              this.syncQueue
-                .filter((q) => q.entity_type === 'employees' && q.status === 'pending')
-                .map((q) => q.entity_id)
-            );
+            const pendingEmpIds = getProtectedIds('employees');
             docs.forEach((serverDoc) => {
               if (pendingEmpIds.has(serverDoc.id)) return;
               let idx = this.employees.findIndex((e) => e.id === serverDoc.id);
@@ -2467,6 +2771,8 @@ export class LocalDatabase {
               }
 
               if (idx !== -1) {
+                if (pendingEmpIds.has(this.employees[idx].id)) return;
+                if ((this.employees[idx].updated_at || 0) > (serverDoc.updated_at || 0)) return;
                 this.employees[idx] = { ...this.employees[idx], ...serverDoc };
               } else if (!serverDoc.is_deleted) {
                 this.employees.push(serverDoc);
@@ -2478,9 +2784,13 @@ export class LocalDatabase {
           name: 'users',
           label: 'حسابات المستخدمين',
           handler: (docs) => {
+            const protectedIds = getProtectedIds('users');
             docs.forEach((serverDoc) => {
+              if (protectedIds.has(serverDoc.id)) return;
               let idx = this.users.findIndex((u) => u.id === serverDoc.id || u.employee_id === serverDoc.employee_id);
               if (idx !== -1) {
+                if (protectedIds.has(this.users[idx].id)) return;
+                if ((this.users[idx].updated_at || 0) > (serverDoc.updated_at || 0)) return;
                 this.users[idx] = { ...this.users[idx], ...serverDoc };
               } else if (!serverDoc.is_deleted) {
                 this.users.push(serverDoc);
@@ -2492,7 +2802,9 @@ export class LocalDatabase {
           name: 'asset_types',
           label: 'أنواع الأصول',
           handler: (docs) => {
+            const protectedIds = getProtectedIds('asset_types');
             docs.forEach((serverDoc) => {
+              if (protectedIds.has(serverDoc.id)) return;
               const idx = this.assetTypes.findIndex((t) => t.id === serverDoc.id);
               if (idx !== -1) {
                 this.assetTypes[idx] = { ...this.assetTypes[idx], ...serverDoc };
@@ -2506,7 +2818,9 @@ export class LocalDatabase {
           name: 'asset_field_definitions',
           label: 'تعريفات حقول الأصول',
           handler: (docs) => {
+            const protectedIds = getProtectedIds('asset_field_definitions');
             docs.forEach((serverDoc) => {
+              if (protectedIds.has(serverDoc.id)) return;
               const idx = this.fieldDefinitions.findIndex((f) => f.id === serverDoc.id);
               if (idx !== -1) {
                 this.fieldDefinitions[idx] = { ...this.fieldDefinitions[idx], ...serverDoc };
@@ -2520,7 +2834,9 @@ export class LocalDatabase {
           name: 'asset_field_options',
           label: 'خيارات حقول الأصول',
           handler: (docs) => {
+            const protectedIds = getProtectedIds('asset_field_options');
             docs.forEach((serverDoc) => {
+              if (protectedIds.has(serverDoc.id)) return;
               const idx = this.fieldOptions.findIndex((o) => o.id === serverDoc.id);
               if (idx !== -1) {
                 this.fieldOptions[idx] = { ...this.fieldOptions[idx], ...serverDoc };
@@ -2534,15 +2850,12 @@ export class LocalDatabase {
           name: 'assets',
           label: 'العهدة والأصول التقنية',
           handler: (docs) => {
-            const pendingAssetIds = new Set(
-              this.syncQueue
-                .filter((q) => q.entity_type === 'assets' && q.status === 'pending')
-                .map((q) => q.entity_id)
-            );
+            const pendingAssetIds = getProtectedIds('assets');
             docs.forEach((serverDoc) => {
               if (pendingAssetIds.has(serverDoc.id)) return;
               const idx = this.assets.findIndex((a) => a.id === serverDoc.id);
               if (idx !== -1) {
+                if ((this.assets[idx].updated_at || 0) > (serverDoc.updated_at || 0)) return;
                 this.assets[idx] = { ...this.assets[idx], ...serverDoc, is_synced: true };
               } else if (!serverDoc.is_deleted) {
                 this.assets.push({ ...serverDoc, is_synced: true });
@@ -2554,12 +2867,23 @@ export class LocalDatabase {
           name: 'maintenance_tickets',
           label: 'تذاكر وبلاغات الصيانة',
           handler: (docs) => {
+            const pendingTicketIds = getProtectedIds('maintenance_tickets');
             docs.forEach((serverDoc) => {
-              const idx = this.tickets.findIndex((t) => t.id === serverDoc.id);
+              if (pendingTicketIds.has(serverDoc.id)) return;
+              const cleanServer = this.normalizeTicketRecord(serverDoc);
+              const idx = this.tickets.findIndex((t) => t.id === cleanServer.id);
               if (idx !== -1) {
-                this.tickets[idx] = { ...this.tickets[idx], ...serverDoc };
-              } else if (!serverDoc.is_deleted) {
-                this.tickets.push(serverDoc);
+                const localTicket = this.tickets[idx];
+                if ((localTicket.updated_at || 0) > (cleanServer.updated_at || 0)) return;
+                // Strictly replace assignment fields from server snapshot so local and server halves NEVER mix
+                this.tickets[idx] = this.normalizeTicketRecord({
+                  ...localTicket,
+                  ...cleanServer,
+                  assigned_technician_id: cleanServer.assigned_technician_id,
+                  assigned_technician_ids: cleanServer.assigned_technician_ids,
+                });
+              } else if (!cleanServer.is_deleted) {
+                this.tickets.push(cleanServer);
               }
             });
           },
@@ -2582,10 +2906,16 @@ export class LocalDatabase {
           name: 'ticket_part_requests',
           label: 'طلبات قطع الغيار للبلاغات',
           handler: (docs) => {
+            const pendingPartIds = getProtectedIds('ticket_part_requests');
             docs.forEach((serverDoc) => {
+              if (pendingPartIds.has(serverDoc.id)) return;
               const idx = this.ticketPartRequests.findIndex((p) => p.id === serverDoc.id);
               if (idx !== -1) {
-                this.ticketPartRequests[idx] = { ...this.ticketPartRequests[idx], ...serverDoc };
+                const localPr = this.ticketPartRequests[idx];
+                const localTs = localPr.reviewed_at || localPr.submitted_at || 0;
+                const serverTs = serverDoc.reviewed_at || serverDoc.submitted_at || 0;
+                if (localTs > serverTs) return;
+                this.ticketPartRequests[idx] = { ...localPr, ...serverDoc };
               } else {
                 this.ticketPartRequests.push(serverDoc);
               }
@@ -2814,8 +3144,10 @@ export class LocalDatabase {
       if (this.currentUser) {
         const refreshedUser =
           this.users.find((u) => u.id === this.currentUser!.id) ||
-          this.users.find((u) => u.role === 'system_admin') ||
-          this.users[0];
+          this.users.find((u) => u.employee_id === this.currentUser!.employee_id) ||
+          (this.currentUser.role === 'system_admin'
+            ? this.users.find((u) => u.role === 'system_admin' && !u.is_deleted)
+            : undefined);
         if (refreshedUser) {
           const emp = this.employees.find(
             (e) => e.id === (refreshedUser.employee_id || this.currentUser!.employee_id)
@@ -2868,9 +3200,12 @@ export class LocalDatabase {
       };
     }
 
-    // 1. Isolate to current user's queue only
+    // 1. Isolate to current user's queue only and process in chronological order (oldest -> newest)
+    // so newer mutations always overwrite older ones instead of reverse order!
     const userQueue = this.getSyncQueue();
-    const pendingItems = userQueue.filter((q) => q.status === 'pending');
+    const pendingItems = userQueue
+      .filter((q) => q.status === 'pending')
+      .sort((a, b) => (a.created_at_local || 0) - (b.created_at_local || 0));
 
     pendingItems.forEach((item) => {
       item.status = 'syncing';
@@ -2891,11 +3226,16 @@ export class LocalDatabase {
           payload = {};
         }
 
+        const cleanPayload =
+          op.entity_type === 'maintenance_tickets' && op.operation_type !== 'soft_delete'
+            ? this.normalizeTicketRecord(payload)
+            : this.stripUndefinedDeep(payload);
+
         const docRef = doc(firestoreDb, op.entity_type, op.entity_id);
         if (op.operation_type === 'soft_delete') {
-          await setDoc(docRef, { ...payload, is_deleted: true, _updated_at: Date.now() }, { merge: true });
+          await setDoc(docRef, { ...cleanPayload, is_deleted: true, _updated_at: Date.now() }, { merge: true });
         } else {
-          await setDoc(docRef, { ...payload, is_deleted: false, _synced_at: Date.now() }, { merge: true });
+          await setDoc(docRef, { ...cleanPayload, is_deleted: false, _synced_at: Date.now() }, { merge: true });
         }
 
         op.status = 'synced';
@@ -2936,9 +3276,15 @@ export class LocalDatabase {
     } else if (entityType === 'maintenance_tickets') {
       const t = this.tickets.find((x) => x.id === entityId);
       if (t) t.server_version += 1;
+    } else if (entityType === 'ticket_part_requests') {
+      const pr = this.ticketPartRequests.find((x) => x.id === entityId);
+      if (pr) pr.server_version += 1;
     } else if (entityType === 'employees') {
       const e = this.employees.find((x) => x.id === entityId);
       if (e) e.server_version += 1;
+    } else if (entityType === 'users') {
+      const u = this.users.find((x) => x.id === entityId);
+      if (u) u.server_version += 1;
     } else if (entityType === 'organizational_units') {
       const u = this.orgUnits.find((x) => x.id === entityId);
       if (u) u.server_version += 1;

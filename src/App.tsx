@@ -107,10 +107,17 @@ export default function App() {
 
   const handleLoginSuccess = () => {
     setIsLoggedIn(true);
-    // Automatic Server -> Phone sync trigger during login
-    db.syncFromServerToPhone().catch((err) => {
-      console.warn('Auto sync on login error:', err);
-    });
+    // If the logged-in user has unsynced local operations, push them before pulling from server
+    const pendingCount = db.getSyncStats().pending;
+    if (pendingCount > 0 && db.isOnline()) {
+      db.syncNow().catch((err) => {
+        console.warn('Auto sync on login error:', err);
+      });
+    } else {
+      db.syncFromServerToPhone().catch((err) => {
+        console.warn('Auto sync on login error:', err);
+      });
+    }
   };
 
   const handleLogout = () => {
@@ -164,10 +171,12 @@ export default function App() {
         />
 
         {/* Viewport Content */}
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 pb-28 sm:pb-32 relative">
-          {/* Back Button on all sub-screens on top-right (Hidden when sidebar is open to prevent overlap) */}
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 pb-28 sm:pb-32 relative">
+          {/* Back Button on all sub-screens (in document flow above page header to prevent overlapping titles) */}
           {currentTab !== 'dashboard' && !isMobileSidebarOpen && (
-            <BackButton onClick={() => setCurrentTab('dashboard')} />
+            <div className="mb-3 sm:mb-4 flex items-center justify-start">
+              <BackButton onClick={() => setCurrentTab('dashboard')} />
+            </div>
           )}
 
           {currentTab === 'dashboard' && <DashboardView onSelectTab={setCurrentTab} />}

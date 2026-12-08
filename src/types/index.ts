@@ -316,6 +316,7 @@ export interface MaintenanceTicket {
   issue_category?: string | null;
   status: TicketStatus;
   assigned_technician_id?: string | null;
+  assigned_technician_ids?: string[] | null;
   manager_notes?: string | null;
   completion_summary?: string | null;
   completion_rating?: number | null; // 0 to 10
@@ -338,7 +339,7 @@ export interface TicketStatusHistory {
   created_at: number;
 }
 
-export type PartRequestStatus = 'pending' | 'approved' | 'partially_approved' | 'rejected';
+export type PartRequestStatus = 'pending' | 'approved' | 'partially_approved' | 'rejected' | 'cancelled';
 
 export interface TicketPartRequest {
   id: string;

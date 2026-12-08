@@ -83,8 +83,14 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   const relevantTickets = allTickets.filter((t) => {
     if (currentRole === 'system_admin' || currentRole === 'approval_authority') return true;
     if (currentRole === 'network_engineer' || currentRole === 'support_engineer') {
-      const isUnassigned = !t.assigned_technician_id;
-      const isAssignedToMe = t.assigned_technician_id === myEmpId || t.assigned_technician_id === myUserId;
+      const teamIds =
+        Array.isArray(t.assigned_technician_ids) && t.assigned_technician_ids.length > 0
+          ? t.assigned_technician_ids
+          : t.assigned_technician_id
+          ? [t.assigned_technician_id]
+          : [];
+      const isUnassigned = teamIds.length === 0;
+      const isAssignedToMe = teamIds.some((id) => id === myEmpId || id === myUserId);
       return isUnassigned || isAssignedToMe;
     }
     if (currentRole === 'specialist_employee') {

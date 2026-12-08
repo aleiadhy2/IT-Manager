@@ -58,9 +58,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onSelectTab }) => 
       return true;
     }
     if (role === 'network_engineer' || role === 'support_engineer') {
-      const isUnassigned = !t.assigned_technician_id;
-      const isAssignedToMe =
-        t.assigned_technician_id === myEmpId || t.assigned_technician_id === myUserId;
+      const teamIds =
+        Array.isArray(t.assigned_technician_ids) && t.assigned_technician_ids.length > 0
+          ? t.assigned_technician_ids
+          : t.assigned_technician_id
+          ? [t.assigned_technician_id]
+          : [];
+      const isUnassigned = teamIds.length === 0;
+      const isAssignedToMe = teamIds.some((id) => id === myEmpId || id === myUserId);
       return isUnassigned || isAssignedToMe;
     }
     if (role === 'specialist_employee') {
@@ -140,8 +145,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onSelectTab }) => 
 
         // Scoping by role
         if (role === 'network_engineer' || role === 'support_engineer') {
-          const isAssignedToMe =
-            t.assigned_technician_id === myEmpId || t.assigned_technician_id === myUserId;
+          const teamIds =
+            Array.isArray(t.assigned_technician_ids) && t.assigned_technician_ids.length > 0
+              ? t.assigned_technician_ids
+              : t.assigned_technician_id
+              ? [t.assigned_technician_id]
+              : [];
+          const isAssignedToMe = teamIds.some((id) => id === myEmpId || id === myUserId);
           if (!isAssignedToMe) return false;
         } else if (role === 'specialist_employee') {
           const isMyTicket =
@@ -622,9 +632,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onSelectTab }) => 
           ) : (
             <div className={`grid grid-cols-1 ${isManager ? 'sm:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-4'} gap-2`}>
               {relevantTickets.slice(0, isManager ? 2 : 4).map((ticket) => {
-                const isUnassigned = !ticket.assigned_technician_id;
-                const isAssignedToMe =
-                  ticket.assigned_technician_id === myEmpId || ticket.assigned_technician_id === myUserId;
+                const teamIds =
+                  Array.isArray(ticket.assigned_technician_ids) && ticket.assigned_technician_ids.length > 0
+                    ? ticket.assigned_technician_ids
+                    : ticket.assigned_technician_id
+                    ? [ticket.assigned_technician_id]
+                    : [];
+                const isUnassigned = teamIds.length === 0;
+                const isAssignedToMe = teamIds.some((id) => id === myEmpId || id === myUserId);
 
                 return (
                   <div
