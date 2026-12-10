@@ -3,29 +3,21 @@ import {
   Wrench,
   Plus,
   Search,
-  Filter,
   CheckCircle2,
   Clock,
   AlertCircle,
   RotateCcw,
-  Star,
   User,
-  Building,
   Package,
   Check,
   X,
   Send,
   History,
-  Tag,
   AlertTriangle,
   Trash2,
   Edit3,
   UserCheck,
-  UserPlus,
-  ArrowRight,
   Shield,
-  Layers,
-  Sparkles,
   Printer,
   Lock,
   XCircle,
@@ -37,120 +29,120 @@ import {
   ChevronUp,
   Users,
   Eye,
+  LayoutGrid,
+  Table2,
+  Tag,
+  Archive,
+  Activity,
+  Inbox,
 } from 'lucide-react';
 import { db } from '../data/localDb';
-import { MaintenanceTicket, TicketPriority, TicketStatus } from '../types';
+import { MaintenanceTicket, TicketPriority } from '../types';
 import { PrintablePartsRequestModal } from './PrintablePartsRequestModal';
 import { useConfirm } from '../context/ConfirmContext';
 
-const getCategoryStyle = (category?: string | null) => {
+const getCategoryMeta = (category?: string | null) => {
   const cat = category || '';
   if (cat.includes('شبك') || cat.includes('اتصال')) {
     return {
       name: 'شبكات واتصالات',
-      badgeBg: 'bg-cyan-50 text-cyan-800 border-cyan-200/80',
-      accentBg: 'bg-cyan-500',
-      borderLeft: 'border-r-4 border-r-cyan-500',
-      borderHover: 'hover:border-cyan-300',
-      gradient: 'from-cyan-500/10 via-cyan-500/5 to-transparent',
+      textColor: 'text-cyan-700',
+      softBg: 'bg-cyan-50 text-cyan-800 border-cyan-200',
       icon: Wifi,
     };
   }
   if (cat.includes('برمج') || cat.includes('نظم') || cat.includes('نظام')) {
     return {
       name: 'أنظمة وبرمجيات',
-      badgeBg: 'bg-purple-50 text-purple-800 border-purple-200/80',
-      accentBg: 'bg-purple-500',
-      borderLeft: 'border-r-4 border-r-purple-500',
-      borderHover: 'hover:border-purple-300',
-      gradient: 'from-purple-500/10 via-purple-500/5 to-transparent',
+      textColor: 'text-violet-700',
+      softBg: 'bg-violet-50 text-violet-800 border-violet-200',
       icon: Laptop,
     };
   }
   if (cat.includes('طابع') || cat.includes('ماسح') || cat.includes('مستلزم')) {
     return {
       name: 'طابعات ومستلزمات',
-      badgeBg: 'bg-amber-50 text-amber-800 border-amber-200/80',
-      accentBg: 'bg-amber-500',
-      borderLeft: 'border-r-4 border-r-amber-500',
-      borderHover: 'hover:border-amber-300',
-      gradient: 'from-amber-500/10 via-amber-500/5 to-transparent',
+      textColor: 'text-amber-700',
+      softBg: 'bg-amber-50 text-amber-800 border-amber-200',
       icon: Printer,
     };
   }
-  // Default: أجهزة وطرفيات
   return {
     name: category || 'أجهزة وطرفيات',
-    badgeBg: 'bg-blue-50 text-blue-800 border-blue-200/80',
-    accentBg: 'bg-blue-500',
-    borderLeft: 'border-r-4 border-r-blue-500',
-    borderHover: 'hover:border-blue-300',
-    gradient: 'from-blue-500/10 via-blue-500/5 to-transparent',
+    textColor: 'text-sky-700',
+    softBg: 'bg-sky-50 text-sky-800 border-sky-200',
     icon: Monitor,
   };
 };
 
-const getPriorityStyle = (priority?: string) => {
+const getPriorityMeta = (priority?: string) => {
   switch (priority) {
     case 'critical':
       return {
         label: 'حرجة',
-        badge: 'bg-rose-50 text-rose-700 border-rose-200',
-        dot: 'bg-rose-500 animate-pulse',
+        textClass: 'text-rose-700',
+        indicatorClass: 'bg-rose-600',
+        surfaceClass: 'bg-rose-50 text-rose-800 border-rose-200',
       };
     case 'high':
       return {
         label: 'عالية',
-        badge: 'bg-orange-50 text-orange-700 border-orange-200',
-        dot: 'bg-orange-500',
+        textClass: 'text-orange-700',
+        indicatorClass: 'bg-orange-500',
+        surfaceClass: 'bg-orange-50 text-orange-800 border-orange-200',
       };
     case 'medium':
       return {
         label: 'متوسطة',
-        badge: 'bg-blue-50 text-blue-700 border-blue-200',
-        dot: 'bg-blue-500',
+        textClass: 'text-sky-700',
+        indicatorClass: 'bg-sky-600',
+        surfaceClass: 'bg-sky-50 text-sky-800 border-sky-200',
       };
     case 'low':
       return {
         label: 'منخفضة',
-        badge: 'bg-slate-50 text-slate-600 border-slate-200',
-        dot: 'bg-slate-400',
+        textClass: 'text-slate-600',
+        indicatorClass: 'bg-slate-400',
+        surfaceClass: 'bg-slate-100 text-slate-700 border-slate-200',
       };
     default:
       return {
         label: priority || 'متوسطة',
-        badge: 'bg-gray-50 text-gray-700 border-gray-200',
-        dot: 'bg-gray-400',
+        textClass: 'text-slate-600',
+        indicatorClass: 'bg-slate-400',
+        surfaceClass: 'bg-slate-100 text-slate-700 border-slate-200',
       };
   }
 };
 
-const getStatusStyle = (status: string, role?: string, rating?: number | null) => {
+const getStatusMeta = (status: string, role?: string, rating?: number | null) => {
   switch (status) {
     case 'submitted':
-      return { label: 'تم التقديم', dot: 'bg-blue-500', textColor: 'text-blue-700' };
+      return { label: 'مقدمة', dot: 'bg-sky-600', textColor: 'text-sky-800' };
     case 'in_progress':
-      return { label: 'قيد التنفيذ', dot: 'bg-sky-500', textColor: 'text-sky-700' };
+      return { label: 'قيد التنفيذ', dot: 'bg-blue-600', textColor: 'text-blue-800' };
     case 'awaiting_parts_approval':
-      return { label: 'بانتظار قطع الغيار', dot: 'bg-amber-500', textColor: 'text-amber-700' };
+      return { label: 'بانتظار القطع', dot: 'bg-amber-600', textColor: 'text-amber-800' };
     case 'parts_approved':
-      return { label: 'اعتماد القطع', dot: 'bg-emerald-500', textColor: 'text-emerald-700' };
+      return { label: 'اعتماد القطع', dot: 'bg-emerald-600', textColor: 'text-emerald-800' };
     case 'parts_partially_approved':
-      return { label: 'قبول جزئي للقطع', dot: 'bg-indigo-500', textColor: 'text-indigo-700' };
+      return { label: 'قبول جزئي للقطع', dot: 'bg-indigo-600', textColor: 'text-indigo-800' };
     case 'parts_rejected':
-      return { label: 'قطع معادة', dot: 'bg-rose-500', textColor: 'text-rose-700' };
+      return { label: 'قطع معادة', dot: 'bg-rose-600', textColor: 'text-rose-800' };
     case 'completion_submitted':
-      return { label: 'مراجعة الإنجاز', dot: 'bg-purple-500', textColor: 'text-purple-700' };
+      return { label: 'مراجعة الإنجاز', dot: 'bg-violet-600', textColor: 'text-violet-800' };
     case 'completed':
       return {
         label: role === 'system_admin' && rating != null ? `مكتمل (${rating}/10)` : 'مكتمل',
-        dot: 'bg-emerald-500',
-        textColor: 'text-emerald-700',
+        dot: 'bg-emerald-600',
+        textColor: 'text-emerald-800',
       };
     case 'returned_for_revision':
-      return { label: 'معاد للمراجعة', dot: 'bg-orange-500', textColor: 'text-orange-700' };
+      return { label: 'معادة للمراجعة', dot: 'bg-orange-600', textColor: 'text-orange-800' };
+    case 'cancelled':
+      return { label: 'ملغاة', dot: 'bg-slate-500', textColor: 'text-slate-700' };
     default:
-      return { label: status, dot: 'bg-gray-400', textColor: 'text-gray-700' };
+      return { label: status, dot: 'bg-slate-400', textColor: 'text-slate-700' };
   }
 };
 
@@ -166,13 +158,41 @@ const formatTicketDate = (timestamp?: number | string) => {
   return date.toLocaleDateString('ar-SA', { month: 'numeric', day: 'numeric' });
 };
 
+const LIFECYCLE_STEPS = [
+  { key: 'submitted', label: 'تقديم البلاغ' },
+  { key: 'in_progress', label: 'التنفيذ والصيانة' },
+  { key: 'parts', label: 'قطع الغيار' },
+  { key: 'completion_submitted', label: 'مراجعة الإنجاز' },
+  { key: 'completed', label: 'مغلق ومكتمل' },
+];
+
+const getLifecycleStepIndex = (status: string): number => {
+  switch (status) {
+    case 'submitted':
+      return 0;
+    case 'in_progress':
+    case 'returned_for_revision':
+      return 1;
+    case 'awaiting_parts_approval':
+    case 'parts_approved':
+    case 'parts_partially_approved':
+    case 'parts_rejected':
+      return 2;
+    case 'completion_submitted':
+      return 3;
+    case 'completed':
+      return 4;
+    default:
+      return 0;
+  }
+};
+
 interface TicketsViewProps {
   onOpenNewTicketModal?: () => void;
 }
 
 export const TicketsView: React.FC<TicketsViewProps> = () => {
   const { confirmDialog } = useConfirm();
-  // DB revision trigger for real-time reactivity
   const [dbRevision, setDbRevision] = useState(0);
 
   useEffect(() => {
@@ -182,6 +202,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
     return unsub;
   }, []);
 
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [filterPriority, setFilterPriority] = useState<string>('all');
   const [filterCategory, setFilterCategory] = useState<string>('all');
@@ -235,7 +256,6 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
   const [ticketOwnerId, setTicketOwnerId] = useState<string>('');
   const [createError, setCreateError] = useState<string | null>(null);
   const [ownerSearchQuery, setOwnerSearchQuery] = useState('');
-  const [isOwnerDropdownOpen, setIsOwnerDropdownOpen] = useState(false);
   const [assignSearchOpen, setAssignSearchOpen] = useState(false);
   const [assignSearchQuery, setAssignSearchQuery] = useState('');
   const [isTeamAssignMode, setIsTeamAssignMode] = useState(false);
@@ -317,7 +337,6 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
   const ownerUnitId = selectedOwner?.organizational_unit_id || '';
   const ownerUnit = orgUnits.find((u) => u.id === ownerUnitId);
 
-  // Collect the owner's organizational unit (circle / administration / department) and any nested child units
   const ownerRelatedUnitIds = new Set<string>();
   if (ownerUnitId) {
     ownerRelatedUnitIds.add(ownerUnitId);
@@ -333,7 +352,6 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
     }
   }
 
-  // Devices linked to the owner (selected ticket owner) and all devices in the same circle, administration, or department
   const availableAssetsForOwner = selectedOwner
     ? assets.filter((asset) => {
         if (asset.assigned_employee_id === selectedOwner.id) return true;
@@ -350,10 +368,6 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
       })
     : [];
 
-  // Strict role permissions for editing the ticket itself:
-  // 1. Engineers & technicians are NEVER allowed to edit the ticket itself
-  // 2. The specialist employee (requester) cannot edit after ticket has been accepted or assigned
-  // 3. System admin can edit
   const canUserEditTicket = (t: MaintenanceTicket | null): boolean => {
     if (!t || t.status === 'completed') return false;
     if (userRole === 'network_engineer' || userRole === 'support_engineer') {
@@ -379,7 +393,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
   };
 
   const getTicketTechIdsList = (t: MaintenanceTicket): string[] => {
-    if (Array.isArray(t.assigned_technician_ids) && t.assigned_technician_ids.length > 0) {
+    if (Array.isArray(t.assigned_technician_ids)) {
       return t.assigned_technician_ids.filter(Boolean);
     }
     return t.assigned_technician_id ? [t.assigned_technician_id] : [];
@@ -394,14 +408,12 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
     return ids.length > 0 && isCurrentEmployeeId(ids[0]);
   };
 
-  // Check if current user is the Team Leader (1st assigned engineer) permitted to execute/modify the selected ticket
   const isAssignedTechnician = Boolean(
     (userRole === 'network_engineer' || userRole === 'support_engineer') &&
       selectedTicket &&
       isUserTicketLeader(selectedTicket)
   );
 
-  // Check if current user is a non-leader member of the assigned team (Read-Only access)
   const isTeamMemberReadOnly = Boolean(
     (userRole === 'network_engineer' || userRole === 'support_engineer') &&
       selectedTicket &&
@@ -409,7 +421,6 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
       !isUserTicketLeader(selectedTicket)
   );
 
-  // Synchronize active open ticket modal reactively when DB changes
   useEffect(() => {
     if (selectedTicket) {
       const fresh = db.getTicketById(selectedTicket.id);
@@ -419,7 +430,6 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
     }
   }, [dbRevision]);
 
-  // Synchronize admin approval quantities when viewing a ticket awaiting parts approval
   useEffect(() => {
     if (selectedTicket && selectedTicket.status === 'awaiting_parts_approval') {
       const initialQtys: Record<string, number> = {};
@@ -431,31 +441,37 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
     }
   }, [selectedTicket?.id, selectedTicket?.status, dbRevision]);
 
-  const filteredTickets = tickets.filter((t) => {
-    // 1. Strict Role Scoping (all team members see assigned tickets)
+  const scopedTickets = tickets.filter((t) => {
     if (userRole === 'network_engineer' || userRole === 'support_engineer') {
       const techIds = getTicketTechIdsList(t);
       const isUnassigned = techIds.length === 0;
       const isAssignedToMe = isUserInTicketTeam(t);
       if (!isUnassigned && !isAssignedToMe) return false;
-
-      // Engineer sub-filter
       if (engineerScope === 'my_assigned' && !isAssignedToMe) return false;
       if (engineerScope === 'unassigned' && !isUnassigned) return false;
     } else if (userRole === 'specialist_employee') {
       const isMine = t.requester_employee_id === myEmpId || t.requester_employee_id === myUserId;
       if (!isMine) return false;
     }
+    return true;
+  });
 
-    // 2. Status: By default, completed tickets are hidden from the main view and only visible when 'completed' filter is explicitly selected
+  const filteredTickets = scopedTickets.filter((t) => {
     if (filterStatus === 'completed') {
       if (t.status !== 'completed') return false;
+    } else if (filterStatus === 'vacant') {
+      if (t.status === 'completed' || t.status === 'cancelled' || getTicketTechIdsList(t).length > 0) {
+        return false;
+      }
+    } else if (filterStatus === 'active_work') {
+      if (!['in_progress', 'awaiting_parts_approval', 'parts_approved', 'parts_partially_approved', 'parts_rejected', 'completion_submitted', 'returned_for_revision'].includes(t.status)) {
+        return false;
+      }
     } else {
       if (t.status === 'completed') return false;
       if (filterStatus !== 'all' && t.status !== filterStatus) return false;
     }
 
-    // 3. Category & Priority & Search
     if (filterCategory !== 'all' && t.issue_category !== filterCategory) return false;
     if (filterPriority !== 'all' && t.priority !== filterPriority) return false;
     if (searchQuery.trim()) {
@@ -463,10 +479,23 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
       const matchNum = t.ticket_number.toLowerCase().includes(q);
       const matchSubj = t.subject.toLowerCase().includes(q);
       const matchReq = t.requester?.full_name?.toLowerCase().includes(q);
-      if (!matchNum && !matchSubj && !matchReq) return false;
+      const matchTech = t.technician?.full_name?.toLowerCase().includes(q);
+      const matchAsset = t.asset?.asset_tag?.toLowerCase().includes(q) || t.asset?.display_name?.toLowerCase().includes(q);
+      if (!matchNum && !matchSubj && !matchReq && !matchTech && !matchAsset) return false;
     }
     return true;
   });
+
+  const summaryMetrics = {
+    active: scopedTickets.filter((t) => t.status !== 'completed' && t.status !== 'cancelled').length,
+    vacant: scopedTickets.filter(
+      (t) => t.status !== 'completed' && t.status !== 'cancelled' && getTicketTechIdsList(t).length === 0
+    ).length,
+    inWork: scopedTickets.filter((t) =>
+      ['in_progress', 'awaiting_parts_approval', 'parts_approved', 'parts_partially_approved', 'parts_rejected', 'completion_submitted', 'returned_for_revision'].includes(t.status)
+    ).length,
+    completed: scopedTickets.filter((t) => t.status === 'completed').length,
+  };
 
   const handleCreateTicket = (e: React.FormEvent) => {
     e.preventDefault();
@@ -477,7 +506,6 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
       const chosenAsset = assets.find((a) => a.id === newAssetId);
       const colleague = employees.find((e) => e.id === chosenAsset?.assigned_employee_id);
 
-      // Keep selected owner as requester; for specialist self-service selecting a colleague's asset, attribute to colleague
       const effectiveRequesterId =
         userRole === 'specialist_employee' && colleague && colleague.id !== selectedOwner?.id
           ? colleague.id
@@ -516,14 +544,12 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
     setShowEditTeamMembers(existingIds.length > 1);
   };
 
-  // Immediate reactive assignment handler (supports single engineer or team array)
   const handleAssignEngineer = (techIdOrIds: string | string[] | null) => {
     if (!selectedTicket) return;
     setActionError(null);
     setActionSuccess(null);
     try {
       const updated = db.assignTicket(selectedTicket.id, techIdOrIds);
-      // Immediately set the fully-hydrated ticket with technician & technicians populated
       setSelectedTicket(updated);
       const ids = Array.isArray(techIdOrIds)
         ? techIdOrIds.filter(Boolean)
@@ -570,7 +596,6 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
         assigned_technician_ids: finalIds,
       });
 
-      // Hydrate with populated relation fields immediately
       const fresh = db.getTicketById(updated.id);
       if (fresh) {
         if (selectedTicket && selectedTicket.id === fresh.id) {
@@ -627,7 +652,6 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
         completionSummary: actionComment,
         partLines: partLines.length > 0 ? partLines : undefined,
       });
-      // Retrieve the fully hydrated ticket with populated relations
       const fresh = db.getTicketById(selectedTicket.id);
       if (fresh) {
         setSelectedTicket(fresh);
@@ -715,18 +739,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
   const ticketHistory = selectedTicket ? db.getTicketHistories(selectedTicket.id) : [];
 
   const getStatusCount = (statusId: string) => {
-    return tickets.filter((t) => {
-      if (userRole === 'network_engineer' || userRole === 'support_engineer') {
-        const techIds = getTicketTechIdsList(t);
-        const isUnassigned = techIds.length === 0;
-        const isAssignedToMe = isUserInTicketTeam(t);
-        if (!isUnassigned && !isAssignedToMe) return false;
-        if (engineerScope === 'my_assigned' && !isAssignedToMe) return false;
-        if (engineerScope === 'unassigned' && !isUnassigned) return false;
-      } else if (userRole === 'specialist_employee') {
-        const isMine = t.requester_employee_id === myEmpId || t.requester_employee_id === myUserId;
-        if (!isMine) return false;
-      }
+    return scopedTickets.filter((t) => {
       if (statusId === 'all') return t.status !== 'completed';
       return t.status === statusId;
     }).length;
@@ -737,193 +750,305 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
     (filterPriority !== 'all' ? 1 : 0) +
     (filterCategory !== 'all' ? 1 : 0);
 
+  const openTicketDetails = (ticket: any) => {
+    setSelectedTicket(ticket);
+    setAssignSearchOpen(false);
+    setIsTeamAssignMode(false);
+    setDraftTeamIds([]);
+    setActionError(null);
+    setActionSuccess(null);
+  };
+
   return (
-    <div className="space-y-4 sm:space-y-5 pb-20 sm:pb-16 relative">
-      {/* Top Bar with Title and Quick Counter */}
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-[#1A1A2E] tracking-tight">
+    <div className="space-y-4 sm:space-y-5 pb-24 sm:pb-20 relative">
+      {/* ===================================================================== */}
+      {/* ENTERPRISE PAGE HEADER (1 Dominant Action + Clean Hierarchy)          */}
+      {/* ===================================================================== */}
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-1">
+          <h2 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">
             تذاكر وبلاغات الصيانة
           </h2>
-          <p className="text-xs sm:text-sm text-[#4A4A5A] mt-0.5">
-            إدارة ومتابعة طلبات الصيانة، فحص الأجهزة، وتخصيص المهندسين
+          <p className="text-xs sm:text-sm text-[#475569]">
+            إدارة ومتابعة طلبات الصيانة، فحص الأجهزة، وتعيين فرق المهندسين
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/80 border border-gray-200/80 text-xs text-[#4A4A5A] shadow-2xs font-mono">
-            <span className="font-bold text-[#1A1A2E]">{filteredTickets.length}</span>
-            <span>{filteredTickets.length === 1 ? 'بلاغ' : 'بلاغات'}</span>
+        <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+          {/* Desktop View Mode Toggle */}
+          <div className="hidden md:flex items-center bg-white/90 border border-slate-200 rounded-xl p-1 shadow-2xs">
+            <button
+              type="button"
+              onClick={() => setViewMode('cards')}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                viewMode === 'cards'
+                  ? 'bg-[#0F172A] text-white'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+              title="عرض البطاقات"
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>بطاقات</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                viewMode === 'table'
+                  ? 'bg-[#0F172A] text-white'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+              title="عرض الجدول المتقدم"
+            >
+              <Table2 className="w-3.5 h-3.5" />
+              <span>جدول</span>
+            </button>
           </div>
-        </div>
-      </div>
 
-      {/* Role-Specific Filter Scope Banner */}
-      {(userRole === 'network_engineer' || userRole === 'support_engineer') && (
-        <div className="glass-card-t2 p-3 sm:p-3.5 rounded-2xl border border-blue-200/90 bg-gradient-to-r from-blue-50/90 to-cyan-50/90 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-pulse shrink-0" />
-            <span className="text-xs font-bold text-blue-950">
-              نطاق المهندس: البلاغات غير الموزعة (متاحة للاستلام) + البلاغات المقيدة عليك
+          <button
+            type="button"
+            onClick={() => setShowCreateModal(true)}
+            className="hidden sm:inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#4A90D9] hover:bg-[#3A7BC8] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4A90D9] focus-visible:ring-offset-2"
+          >
+            <Plus className="w-4 h-4" />
+            <span>تقديم بلاغ جديد</span>
+          </button>
+        </div>
+      </header>
+
+      {/* ===================================================================== */}
+      {/* 4-COLUMN INTERACTIVE KPI SUMMARY STRIP (Single-Elevation, Tabular)    */}
+      {/* ===================================================================== */}
+      <section aria-label="ملخص البلاغات" className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => setFilterStatus('all')}
+          className={`text-right p-3.5 sm:p-4 rounded-2xl bg-white/95 border transition-all duration-150 cursor-pointer flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4A90D9] ${
+            filterStatus === 'all'
+              ? 'border-[#4A90D9] ring-1 ring-[#4A90D9]/30 shadow-sm'
+              : 'border-slate-200/90 hover:border-slate-300'
+          }`}
+        >
+          <div className="min-w-0">
+            <span className="text-[11px] sm:text-xs font-semibold text-slate-600 block truncate">
+              البلاغات النشطة
+            </span>
+            <span className="text-xl sm:text-2xl font-extrabold text-[#0F172A] font-mono tabular-nums mt-0.5 block">
+              {summaryMetrics.active}
             </span>
           </div>
+          <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-200/80 text-sky-700 flex items-center justify-center shrink-0">
+            <Inbox className="w-4 h-4" />
+          </div>
+        </button>
 
-          <div className="flex items-center gap-1 bg-white/80 p-1 rounded-xl border border-blue-200/80 shadow-2xs w-full sm:w-auto overflow-x-auto">
-            <button
-              onClick={() => setEngineerScope('all_scope')}
-              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                engineerScope === 'all_scope'
-                  ? 'bg-[#4A90D9] text-white shadow-xs'
-                  : 'text-blue-900 hover:bg-blue-100/60'
-              }`}
-            >
-              الكل بنطاقي
-            </button>
-            <button
-              onClick={() => setEngineerScope('my_assigned')}
-              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                engineerScope === 'my_assigned'
-                  ? 'bg-[#4A90D9] text-white shadow-xs'
-                  : 'text-blue-900 hover:bg-blue-100/60'
-              }`}
-            >
-              المقيدة علي
-            </button>
-            <button
-              onClick={() => setEngineerScope('unassigned')}
-              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                engineerScope === 'unassigned'
-                  ? 'bg-amber-500 text-white shadow-xs'
-                  : 'text-amber-900 hover:bg-amber-100/60'
-              }`}
-            >
-              الشاغرة (غير الموزعة)
-            </button>
+        <button
+          type="button"
+          onClick={() => setFilterStatus(filterStatus === 'vacant' ? 'all' : 'vacant')}
+          className={`text-right p-3.5 sm:p-4 rounded-2xl bg-white/95 border transition-all duration-150 cursor-pointer flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4A90D9] ${
+            filterStatus === 'vacant'
+              ? 'border-amber-500 ring-1 ring-amber-500/30 shadow-sm'
+              : 'border-slate-200/90 hover:border-slate-300'
+          }`}
+        >
+          <div className="min-w-0">
+            <span className="text-[11px] sm:text-xs font-semibold text-slate-600 block truncate">
+              شاغرة (بانتظار التعيين)
+            </span>
+            <span className={`text-xl sm:text-2xl font-extrabold font-mono tabular-nums mt-0.5 block ${summaryMetrics.vacant > 0 ? 'text-amber-700' : 'text-[#0F172A]'}`}>
+              {summaryMetrics.vacant}
+            </span>
+          </div>
+          <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-700 flex items-center justify-center shrink-0">
+            <Clock className="w-4 h-4" />
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFilterStatus(filterStatus === 'active_work' ? 'all' : 'active_work')}
+          className={`text-right p-3.5 sm:p-4 rounded-2xl bg-white/95 border transition-all duration-150 cursor-pointer flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4A90D9] ${
+            filterStatus === 'active_work'
+              ? 'border-blue-600 ring-1 ring-blue-600/30 shadow-sm'
+              : 'border-slate-200/90 hover:border-slate-300'
+          }`}
+        >
+          <div className="min-w-0">
+            <span className="text-[11px] sm:text-xs font-semibold text-slate-600 block truncate">
+              قيد التنفيذ والمتابعة
+            </span>
+            <span className="text-xl sm:text-2xl font-extrabold text-blue-700 font-mono tabular-nums mt-0.5 block">
+              {summaryMetrics.inWork}
+            </span>
+          </div>
+          <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200/80 text-blue-700 flex items-center justify-center shrink-0">
+            <Activity className="w-4 h-4" />
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFilterStatus(filterStatus === 'completed' ? 'all' : 'completed')}
+          className={`text-right p-3.5 sm:p-4 rounded-2xl bg-white/95 border transition-all duration-150 cursor-pointer flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4A90D9] ${
+            filterStatus === 'completed'
+              ? 'border-emerald-600 ring-1 ring-emerald-600/30 shadow-sm'
+              : 'border-slate-200/90 hover:border-slate-300'
+          }`}
+        >
+          <div className="min-w-0">
+            <span className="text-[11px] sm:text-xs font-semibold text-slate-600 block truncate">
+              الأرشيف المكتمل
+            </span>
+            <span className="text-xl sm:text-2xl font-extrabold text-emerald-700 font-mono tabular-nums mt-0.5 block">
+              {summaryMetrics.completed}
+            </span>
+          </div>
+          <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center shrink-0">
+            <Archive className="w-4 h-4" />
+          </div>
+        </button>
+      </section>
+
+      {/* ===================================================================== */}
+      {/* ROLE-SPECIFIC SCOPE BAR (Clean, Static, Zero Pulsing Dots)            */}
+      {/* ===================================================================== */}
+      {(userRole === 'network_engineer' || userRole === 'support_engineer') && (
+        <div className="p-3 sm:px-4 sm:py-3 rounded-2xl bg-white/95 border border-slate-200/90 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+            <Wrench className="w-4 h-4 text-[#4A90D9] shrink-0" />
+            <span>نطاق المهندس: البلاغات غير الموزعة (الشاغرة) والبلاغات المقيدة عليك أو ضمن فريقك</span>
+          </div>
+
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl w-full sm:w-auto overflow-x-auto">
+            {[
+              { id: 'all_scope', label: 'الكل بنطاقي' },
+              { id: 'my_assigned', label: 'المقيدة علي' },
+              { id: 'unassigned', label: 'الشاغرة فقط' },
+            ].map((scope) => (
+              <button
+                key={scope.id}
+                type="button"
+                onClick={() => setEngineerScope(scope.id as any)}
+                className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
+                  engineerScope === scope.id
+                    ? 'bg-white text-[#0F172A] shadow-2xs'
+                    : 'text-slate-600 hover:text-[#0F172A]'
+                }`}
+              >
+                {scope.label}
+              </button>
+            ))}
           </div>
         </div>
       )}
 
       {userRole === 'specialist_employee' && (
-        <div className="glass-card-t2 p-3 sm:p-3.5 rounded-2xl border border-amber-200/90 bg-gradient-to-r from-amber-50/90 to-orange-50/90 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 sm:gap-3 shadow-xs text-xs font-bold text-amber-950">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
-            <span>عرض المستفيد: تظهر هنا حصرياً بلاغات الصيانة المرفوعة من قبلك شخصياً</span>
+        <div className="px-4 py-3 rounded-2xl bg-white/95 border border-slate-200/90 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-slate-700">
+          <div className="flex items-center gap-2 font-semibold">
+            <User className="w-4 h-4 text-[#4A90D9] shrink-0" />
+            <span>عرض المستفيد: تظهر هنا بلاغات الصيانة المرفوعة من حسابك الشخصي فقط</span>
           </div>
-          <span className="text-[11px] font-mono bg-white/80 px-2.5 py-0.5 rounded-lg border border-amber-200">
-            {filteredTickets.length} بلاغ شخصي
+          <span className="font-mono tabular-nums text-xs font-bold text-[#0F172A]">
+            {filteredTickets.length} {filteredTickets.length === 1 ? 'بلاغ' : 'بلاغات'}
           </span>
         </div>
       )}
 
-      {/* Search Input & Collapsible Filter Suite */}
-      <div className="bg-white/90 backdrop-blur-md rounded-2xl p-3 sm:p-3.5 border border-gray-200/80 shadow-xs space-y-2.5">
-        <div className="flex items-center gap-2">
-          {/* Search Box */}
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2" />
+      {/* ===================================================================== */}
+      {/* UNIFIED SEARCH, SEGMENTED STATUS STRIP & ADVANCED FILTERS             */}
+      {/* ===================================================================== */}
+      <div className="bg-white/95 rounded-2xl p-3.5 sm:p-4 border border-slate-200/90 space-y-3">
+        {/* Top Row: Search + Filter Drawer Trigger + Mobile View Toggle */}
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
-              placeholder="البحث برقم البلاغ، اسم الموظف، أو موضوع العطل..."
+              placeholder="ابحث برقم التذكرة، الموضوع، الموظف، المهندس، أو رمز الأصل..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pr-9 pl-8 py-2 rounded-xl bg-gray-50/80 border border-gray-200/80 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#4A90D9] focus:bg-white transition-all"
+              className="w-full pr-10 pl-9 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#4A90D9] focus:border-[#4A90D9] focus:bg-white transition-colors"
             />
             {searchQuery && (
               <button
+                type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-0.5 cursor-pointer"
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+                aria-label="مسح البحث"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             )}
           </div>
 
-          {/* Filter Toggle Button */}
           <button
+            type="button"
             onClick={() => setShowFilterPanel(!showFilterPanel)}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all border cursor-pointer shrink-0 ${
-              showFilterPanel || activeFiltersCount > 0
-                ? 'bg-[#4A90D9] text-white border-[#4A90D9] shadow-xs'
-                : 'bg-white hover:bg-gray-50 text-gray-700 border-gray-200/80'
+            className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-colors duration-150 cursor-pointer shrink-0 whitespace-nowrap ${
+              showFilterPanel || filterCategory !== 'all' || filterPriority !== 'all'
+                ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>الفلاتر</span>
-            {activeFiltersCount > 0 && (
-              <span className="w-4 h-4 rounded-full bg-white text-[#4A90D9] text-[10px] font-extrabold flex items-center justify-center">
-                {activeFiltersCount}
+            <span>تصفية متقدمة</span>
+            {(filterCategory !== 'all' || filterPriority !== 'all') && (
+              <span className="font-mono tabular-nums text-[11px] bg-white/20 px-1.5 py-0.2 rounded">
+                {(filterCategory !== 'all' ? 1 : 0) + (filterPriority !== 'all' ? 1 : 0)}
               </span>
             )}
             {showFilterPanel ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
         </div>
 
-        {/* Expandable Filter Panel */}
-        {showFilterPanel && (
-          <div className="pt-2.5 border-t border-gray-100 space-y-3 animate-in fade-in slide-in-from-top-1 duration-150">
-            {/* Status Tabs */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-[11px] font-bold text-gray-500">حالة البلاغ:</span>
-                {activeFiltersCount > 0 && (
-                  <button
-                    onClick={() => {
-                      setFilterStatus('all');
-                      setFilterPriority('all');
-                      setFilterCategory('all');
-                    }}
-                    className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
-                  >
-                    إعادة ضبط الفلاتر
-                  </button>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[
-                  { id: 'all', label: 'النشطة (الكل)' },
-                  { id: 'submitted', label: 'مقدمة' },
-                  { id: 'in_progress', label: 'قيد التنفيذ' },
-                  { id: 'awaiting_parts_approval', label: 'قطع الغيار' },
-                  { id: 'completion_submitted', label: 'مراجعة الإنجاز' },
-                  { id: 'returned_for_revision', label: 'معادة' },
-                  { id: 'completed', label: 'المكتملة (الأرشيف)' },
-                ].map((tab) => {
-                  const count = getStatusCount(tab.id);
-                  const active = filterStatus === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      onClick={() => setFilterStatus(tab.id)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
-                        active
-                          ? tab.id === 'completed'
-                            ? 'bg-emerald-600 text-white shadow-2xs'
-                            : 'bg-[#4A90D9] text-white shadow-2xs'
-                          : 'bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200/70'
-                      }`}
-                    >
-                      <span>{tab.label}</span>
-                      <span
-                        className={`text-[10px] px-1.5 rounded-full font-mono ${
-                          active ? 'bg-white/30 text-white' : 'bg-gray-200/80 text-gray-600'
-                        }`}
-                      >
-                        {count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+        {/* Always-Visible Horizontal Segmented Status Tabs (Quick One-Tap Filtering) */}
+        <div className="flex items-center gap-1 p-1 bg-slate-100/90 rounded-xl overflow-x-auto">
+          {[
+            { id: 'all', label: 'النشطة' },
+            { id: 'submitted', label: 'مقدمة' },
+            { id: 'in_progress', label: 'قيد التنفيذ' },
+            { id: 'awaiting_parts_approval', label: 'بانتظار القطع' },
+            { id: 'completion_submitted', label: 'مراجعة الإنجاز' },
+            { id: 'returned_for_revision', label: 'معادة' },
+            { id: 'completed', label: 'المكتملة' },
+          ].map((tab) => {
+            const count = getStatusCount(tab.id);
+            const active = filterStatus === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilterStatus(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors duration-150 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? tab.id === 'completed'
+                      ? 'bg-emerald-600 text-white shadow-2xs'
+                      : 'bg-white text-[#0F172A] shadow-2xs'
+                    : 'text-slate-600 hover:text-[#0F172A] hover:bg-white/50'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`font-mono tabular-nums text-[11px] ${
+                    active ? (tab.id === 'completed' ? 'text-emerald-100' : 'text-slate-500') : 'text-slate-400'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
-            {/* Category and Priority Rows */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-gray-100">
-              {/* Category Filter */}
+        {/* Collapsible Category & Priority Filters */}
+        {showFilterPanel && (
+          <div className="pt-3 border-t border-slate-100 space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               <div>
-                <span className="text-[11px] font-bold text-gray-500 block mb-1.5">نوع وتصنيف البلاغ:</span>
+                <span className="text-[11px] font-bold text-slate-600 block mb-1.5">التصنيف الفني:</span>
                 <div className="flex flex-wrap gap-1.5">
                   {[
-                    { id: 'all', label: 'جميع التصنيفات' },
+                    { id: 'all', label: 'الكل' },
                     { id: 'أجهزة وطرفيات', label: 'أجهزة وطرفيات' },
                     { id: 'شبكات واتصالات', label: 'شبكات واتصالات' },
                     { id: 'أنظمة وبرمجيات', label: 'أنظمة وبرمجيات' },
@@ -931,11 +1056,12 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   ].map((cat) => (
                     <button
                       key={cat.id}
+                      type="button"
                       onClick={() => setFilterCategory(cat.id)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer border ${
                         filterCategory === cat.id
-                          ? 'bg-purple-600 text-white shadow-2xs'
-                          : 'bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200/70'
+                          ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                          : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
                       }`}
                     >
                       {cat.label}
@@ -944,12 +1070,11 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                 </div>
               </div>
 
-              {/* Priority Filter */}
               <div>
-                <span className="text-[11px] font-bold text-gray-500 block mb-1.5">مستوى الأولوية:</span>
+                <span className="text-[11px] font-bold text-slate-600 block mb-1.5">درجة الأولوية:</span>
                 <div className="flex flex-wrap gap-1.5">
                   {[
-                    { id: 'all', label: 'كل الأولويات' },
+                    { id: 'all', label: 'الكل' },
                     { id: 'critical', label: 'حرجة' },
                     { id: 'high', label: 'عالية' },
                     { id: 'medium', label: 'متوسطة' },
@@ -957,11 +1082,12 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   ].map((pri) => (
                     <button
                       key={pri.id}
+                      type="button"
                       onClick={() => setFilterPriority(pri.id)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer border ${
                         filterPriority === pri.id
-                          ? 'bg-slate-800 text-white shadow-2xs'
-                          : 'bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200/70'
+                          ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                          : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
                       }`}
                     >
                       {pri.label}
@@ -970,278 +1096,389 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                 </div>
               </div>
             </div>
-          </div>
-        )}
 
-        {/* Active Filters Pill Summary (When panel is collapsed) */}
-        {!showFilterPanel && activeFiltersCount > 0 && (
-          <div className="flex items-center gap-1.5 flex-wrap pt-1 text-[11px]">
-            <span className="text-gray-400">الفلاتر المطبقة:</span>
-            {filterStatus !== 'all' && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
-                <span>الحالة: {filterStatus === 'completed' ? 'المكتملة' : filterStatus}</span>
-                <button onClick={() => setFilterStatus('all')}><X className="w-3 h-3 hover:text-blue-900 cursor-pointer" /></button>
-              </span>
+            {activeFiltersCount > 0 && (
+              <div className="flex items-center justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterStatus('all');
+                    setFilterPriority('all');
+                    setFilterCategory('all');
+                    setSearchQuery('');
+                  }}
+                  className="text-xs font-bold text-rose-600 hover:underline cursor-pointer"
+                >
+                  إعادة ضبط جميع الفلاتر
+                </button>
+              </div>
             )}
-            {filterCategory !== 'all' && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-200">
-                <span>النوع: {filterCategory}</span>
-                <button onClick={() => setFilterCategory('all')}><X className="w-3 h-3 hover:text-purple-900 cursor-pointer" /></button>
-              </span>
-            )}
-            {filterPriority !== 'all' && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200">
-                <span>الأولوية: {filterPriority}</span>
-                <button onClick={() => setFilterPriority('all')}><X className="w-3 h-3 hover:text-amber-900 cursor-pointer" /></button>
-              </span>
-            )}
-            <button
-              onClick={() => {
-                setFilterStatus('all');
-                setFilterPriority('all');
-                setFilterCategory('all');
-              }}
-              className="text-[10px] text-rose-600 hover:underline mr-1 font-bold cursor-pointer"
-            >
-              مسح الكل
-            </button>
           </div>
         )}
       </div>
 
-      {/* Tickets Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-3.5">
-        {filteredTickets.map((ticket) => {
-          const isSavedLocallyOnly = ticket.server_version === 0;
-          const techIds = getTicketTechIdsList(ticket);
-          const isUnassigned = techIds.length === 0;
-          const teamSize = ticket.technicians?.length || techIds.length;
-          const isCardReadOnlyMember =
-            (userRole === 'network_engineer' || userRole === 'support_engineer') &&
-            isUserInTicketTeam(ticket) &&
-            !isUserTicketLeader(ticket);
-          const catStyle = getCategoryStyle(ticket.issue_category);
-          const priorityStyle = getPriorityStyle(ticket.priority);
-          const statusStyle = getStatusStyle(ticket.status, userRole, ticket.completion_rating);
-          const CategoryIcon = catStyle.icon;
+      {/* ===================================================================== */}
+      {/* TICKETS VIEW: CLEAN ENTERPRISE CARDS OR HIGH-DENSITY TABLE             */}
+      {/* ===================================================================== */}
+      {filteredTickets.length > 0 && viewMode === 'table' && (
+        <div className="hidden md:block bg-white/95 rounded-2xl border border-slate-200/90 overflow-hidden shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-right border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/90 text-slate-600">
+                  <th className="py-3 px-4 font-bold whitespace-nowrap">رقم التذكرة</th>
+                  <th className="py-3 px-4 font-bold">الموضوع والتفاصيل</th>
+                  <th className="py-3 px-4 font-bold whitespace-nowrap">التصنيف</th>
+                  <th className="py-3 px-4 font-bold whitespace-nowrap">صاحب البلاغ</th>
+                  <th className="py-3 px-4 font-bold whitespace-nowrap">المهندس / الفريق</th>
+                  <th className="py-3 px-4 font-bold whitespace-nowrap">الأولوية</th>
+                  <th className="py-3 px-4 font-bold whitespace-nowrap">الحالة</th>
+                  <th className="py-3 px-4 font-bold whitespace-nowrap">التاريخ</th>
+                  <th className="py-3 px-4 font-bold text-center whitespace-nowrap">إجراءات</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredTickets.map((ticket) => {
+                  const techIds = getTicketTechIdsList(ticket);
+                  const isUnassigned = techIds.length === 0;
+                  const teamSize = ticket.technicians?.length || techIds.length;
+                  const catMeta = getCategoryMeta(ticket.issue_category);
+                  const priorityMeta = getPriorityMeta(ticket.priority);
+                  const statusMeta = getStatusMeta(ticket.status, userRole, ticket.completion_rating);
+                  const CategoryIcon = catMeta.icon;
 
-          return (
-            <div
-              key={ticket.id}
-              onClick={() => {
-                setSelectedTicket(ticket);
-                setAssignSearchOpen(false);
-                setIsTeamAssignMode(false);
-                setDraftTeamIds([]);
-              }}
-              className={`group relative bg-white/95 hover:bg-white rounded-2xl p-3.5 border border-gray-200/80 shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex flex-col justify-between gap-2.5 active:scale-[0.99] overflow-hidden ${catStyle.borderLeft} ${catStyle.borderHover}`}
-            >
-              {/* Subtle background category gradient tint */}
-              <div className={`absolute inset-0 bg-gradient-to-l ${catStyle.gradient} opacity-40 pointer-events-none`} />
+                  return (
+                    <tr
+                      key={ticket.id}
+                      onClick={() => openTicketDetails(ticket)}
+                      className="hover:bg-slate-50/90 transition-colors cursor-pointer"
+                    >
+                      <td className="py-3 px-4 font-mono tabular-nums font-bold text-[#0F172A] whitespace-nowrap">
+                        {ticket.ticket_number}
+                      </td>
+                      <td className="py-3 px-4 max-w-[280px]">
+                        <div className="font-bold text-[#0F172A] truncate">{ticket.subject}</div>
+                        {ticket.asset && (
+                          <div className="text-[11px] text-slate-500 font-mono truncate mt-0.5">
+                            {ticket.asset.display_name} · {ticket.asset.asset_tag}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap text-slate-700">
+                        <span className="inline-flex items-center gap-1.5 font-medium">
+                          <CategoryIcon className={`w-3.5 h-3.5 ${catMeta.textColor}`} />
+                          <span>{catMeta.name}</span>
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap text-slate-700 font-medium">
+                        {ticket.requester?.full_name || 'غير محدد'}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        {isUnassigned ? (
+                          <span className="text-amber-700 font-bold">شاغر</span>
+                        ) : (
+                          <div className="inline-flex items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded-md bg-blue-600 text-white font-bold text-[11px]">
+                              {ticket.technician?.full_name || 'معين'}
+                            </span>
+                            {teamSize > 1 && (
+                              <span className="font-mono tabular-nums text-[11px] font-bold text-slate-600">
+                                +{teamSize - 1}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className={`inline-flex items-center gap-1.5 font-bold ${priorityMeta.textClass}`}>
+                          <span className={`w-2 h-2 rounded-full ${priorityMeta.indicatorClass}`} />
+                          <span>{priorityMeta.label}</span>
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className={`inline-flex items-center gap-1.5 font-bold ${statusMeta.textColor}`}>
+                          <span className={`w-2 h-2 rounded-full ${statusMeta.dot}`} />
+                          <span>{statusMeta.label}</span>
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap font-mono tabular-nums text-slate-500">
+                        {formatTicketDate(ticket.created_at)}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap text-center">
+                        <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                          {canUserEditTicket(ticket) && (
+                            <button
+                              type="button"
+                              onClick={() => openEditTicketModal(ticket)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                              title="تعديل البلاغ"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {userRole === 'system_admin' && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteTicket(ticket.id)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                              title="حذف البلاغ"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
-              <div className="relative space-y-2">
-                {/* Header: Category Badge + Priority + Ticket Number */}
-                <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold border ${catStyle.badgeBg}`}>
-                      <CategoryIcon className="w-3 h-3 shrink-0" />
-                      <span>{catStyle.name}</span>
-                    </span>
+      {/* Cards Grid (Always used on mobile/tablet, and default on desktop) */}
+      {filteredTickets.length > 0 && (
+        <div
+          className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 ${
+            viewMode === 'table' ? 'md:hidden' : ''
+          }`}
+        >
+          {filteredTickets.map((ticket) => {
+            const isSavedLocallyOnly = ticket.server_version === 0;
+            const techIds = getTicketTechIdsList(ticket);
+            const isUnassigned = techIds.length === 0;
+            const teamSize = ticket.technicians?.length || techIds.length;
+            const isCardReadOnlyMember =
+              (userRole === 'network_engineer' || userRole === 'support_engineer') &&
+              isUserInTicketTeam(ticket) &&
+              !isUserTicketLeader(ticket);
+            const catMeta = getCategoryMeta(ticket.issue_category);
+            const priorityMeta = getPriorityMeta(ticket.priority);
+            const statusMeta = getStatusMeta(ticket.status, userRole, ticket.completion_rating);
+            const CategoryIcon = catMeta.icon;
 
-                    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[10px] font-bold border ${priorityStyle.badge}`}>
-                      <span className={`w-1.5 h-1.5 rounded-full ${priorityStyle.dot}`} />
-                      <span>{priorityStyle.label}</span>
-                    </span>
-
-                    {isSavedLocallyOnly && (
-                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-                        محلي
+            return (
+              <article
+                key={ticket.id}
+                onClick={() => openTicketDetails(ticket)}
+                className="group bg-white/95 hover:bg-white rounded-2xl p-4 border border-slate-200/90 hover:border-[#4A90D9]/70 hover:shadow-md transition-all duration-150 cursor-pointer flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-2.5">
+                  {/* Top Metadata Line (Zero-Pill, Unboxed Clean Typography) */}
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-mono tabular-nums font-bold text-[#0F172A] shrink-0">
+                        {ticket.ticket_number}
                       </span>
+                      <span className="text-slate-300" aria-hidden="true">·</span>
+                      <span className={`inline-flex items-center gap-1 font-bold shrink-0 ${priorityMeta.textClass}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${priorityMeta.indicatorClass}`} />
+                        <span>{priorityMeta.label}</span>
+                      </span>
+                      {isSavedLocallyOnly && (
+                        <>
+                          <span className="text-slate-300" aria-hidden="true">·</span>
+                          <span className="font-semibold text-amber-700 shrink-0">محلي</span>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className={`w-2 h-2 rounded-full ${statusMeta.dot}`} />
+                      <span className={`font-bold ${statusMeta.textColor}`}>{statusMeta.label}</span>
+                    </div>
+                  </div>
+
+                  {/* Primary Title & Excerpt */}
+                  <div>
+                    <h3 className="text-sm font-extrabold text-[#0F172A] group-hover:text-[#4A90D9] transition-colors line-clamp-1 leading-snug">
+                      {ticket.subject}
+                    </h3>
+                    {ticket.description && (
+                      <p className="text-xs text-slate-600 line-clamp-2 mt-1 leading-relaxed">
+                        {ticket.description}
+                      </p>
                     )}
                   </div>
 
-                  <span className="font-mono text-[11px] font-extrabold text-gray-500 bg-gray-100/90 px-2 py-0.5 rounded-md border border-gray-200/70 shrink-0">
-                    {ticket.ticket_number}
-                  </span>
-                </div>
-
-                {/* Subject & Description */}
-                <div>
-                  <h3 className="text-sm font-bold text-[#1A1A2E] group-hover:text-[#4A90D9] transition-colors line-clamp-1 leading-snug">
-                    {ticket.subject}
-                  </h3>
-                  {ticket.description && (
-                    <p className="text-xs text-gray-500 line-clamp-1 mt-0.5 leading-relaxed">
-                      {ticket.description}
-                    </p>
-                  )}
-                </div>
-
-                {/* Meta Row: Requester, Asset, and Assigned Engineer / Team */}
-                <div className="pt-2 border-t border-gray-100/80 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-gray-600">
-                  <div className="flex items-center gap-1 max-w-[140px] truncate" title={ticket.requester?.full_name}>
-                    <User className="w-3 h-3 text-gray-400 shrink-0" />
-                    <span className="truncate font-medium">{ticket.requester?.full_name || 'غير محدد'}</span>
+                  {/* Unboxed Typographic Context Line: Category · Requester · Asset */}
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-600 pt-1">
+                    <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                      <CategoryIcon className={`w-3.5 h-3.5 ${catMeta.textColor} shrink-0`} />
+                      <span>{catMeta.name}</span>
+                    </span>
+                    <span className="text-slate-300" aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 truncate max-w-[140px]" title={ticket.requester?.full_name}>
+                      <User className="w-3 h-3 text-slate-400 shrink-0" />
+                      <span className="truncate font-medium">{ticket.requester?.full_name || 'غير محدد'}</span>
+                    </span>
+                    {ticket.asset && (
+                      <>
+                        <span className="text-slate-300" aria-hidden="true">·</span>
+                        <span
+                          className="inline-flex items-center gap-1 font-mono tabular-nums text-slate-600 truncate max-w-[110px]"
+                          title={ticket.asset.display_name}
+                        >
+                          <Tag className="w-3 h-3 text-slate-400 shrink-0" />
+                          <span className="truncate">{ticket.asset.asset_tag}</span>
+                        </span>
+                      </>
+                    )}
                   </div>
+                </div>
 
-                  {ticket.asset && (
-                    <div className="flex items-center gap-1 max-w-[130px] truncate" title={ticket.asset.display_name}>
-                      <Tag className="w-3 h-3 text-gray-400 shrink-0" />
-                      <span className="truncate font-mono text-[10px] bg-gray-100 px-1.5 py-0.2 rounded border border-gray-200/60">
-                        {ticket.asset.asset_tag}
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="mr-auto flex items-center gap-1 flex-wrap">
+                {/* Card Footer: Team Assignment (Leader in Blue) + Date + Actions */}
+                <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     {isUnassigned ? (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold">
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                        <span>شاغر</span>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700">
+                        <Clock className="w-3.5 h-3.5 shrink-0" />
+                        <span>شاغر (بانتظار التعيين)</span>
                       </span>
                     ) : (
                       <>
                         <span
                           title={teamSize > 1 ? `قائد الفريق: ${ticket.technician?.full_name || ''}` : ticket.technician?.full_name}
-                          className="inline-flex items-center gap-1 text-[10px] font-bold text-white bg-blue-600 px-1.5 py-0.2 rounded border border-blue-700 max-w-[115px] truncate shadow-2xs"
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-white bg-blue-600 px-2 py-0.5 rounded-md max-w-[130px] truncate"
                         >
-                          <Wrench className="w-2.5 h-2.5 shrink-0" />
-                          <span className="truncate">{ticket.technician?.full_name?.split(' ')[0] || 'معين'}</span>
+                          <Wrench className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{ticket.technician?.full_name || 'معين'}</span>
                         </span>
                         {teamSize > 1 && (
                           <span
                             title={`فريق عمل مكون من ${teamSize} مهندسين`}
-                            className="inline-flex items-center gap-0.5 text-[10px] font-bold text-slate-700 bg-slate-100 px-1.5 py-0.2 rounded border border-slate-200"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 font-mono tabular-nums"
                           >
-                            <Users className="w-2.5 h-2.5 shrink-0" />
+                            <Users className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                             <span>+{teamSize - 1}</span>
                           </span>
                         )}
                         {isCardReadOnlyMember && (
-                          <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-slate-600 bg-slate-100 px-1.5 py-0.2 rounded border border-slate-200">
-                            <Eye className="w-2.5 h-2.5 shrink-0" />
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500">
+                            <Eye className="w-3 h-3 shrink-0" />
                             <span>قراءة فقط</span>
                           </span>
                         )}
                       </>
                     )}
                   </div>
-                </div>
-              </div>
 
-              {/* Status Footer & Actions */}
-              <div className="relative pt-2 border-t border-gray-100/80 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${statusStyle.dot}`} />
-                  <span className={`text-[11px] font-bold ${statusStyle.textColor}`}>
-                    {statusStyle.label}
-                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span className="text-[11px] text-slate-400 font-mono tabular-nums ml-1">
+                      {formatTicketDate(ticket.created_at)}
+                    </span>
+                    {canUserEditTicket(ticket) && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEditTicketModal(ticket);
+                        }}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                        title="تعديل البلاغ"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {userRole === 'system_admin' && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteTicket(ticket.id);
+                        }}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                        title="حذف البلاغ"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
 
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] text-gray-400 font-mono">
-                    {formatTicketDate(ticket.created_at)}
-                  </span>
-                  {canUserEditTicket(ticket) && (
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openEditTicketModal(ticket);
-                      }}
-                      className="p-1 rounded-md text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
-                      title="تعديل البلاغ"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                  {userRole === 'system_admin' && (
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDeleteTicket(ticket.id);
-                      }}
-                      className="p-1 rounded-md text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                      title="حذف البلاغ"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
+      {/* Empty State with Primary Action */}
       {filteredTickets.length === 0 && (
-        <div className="glass-card-t1 rounded-3xl p-8 sm:p-12 text-center space-y-3">
-          <Wrench className="w-12 h-12 text-[#8E8E93] mx-auto opacity-50" />
-          <h3 className="text-base font-bold text-[#1A1A2E]">لا توجد تذاكر صيانة مطابقة</h3>
-          <p className="text-xs text-[#4A4A5A]">جرّب تغيير فلاتر البحث أو أنشئ بلاغ صيانة جديد.</p>
+        <div className="bg-white/95 rounded-2xl border border-slate-200/90 p-10 sm:p-14 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
+            <Wrench className="w-6 h-6" />
+          </div>
+          <div className="space-y-1">
+            <h3 className="text-base font-extrabold text-[#0F172A]">لا توجد تذاكر صيانة مطابقة</h3>
+            <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
+              جرّب تغيير فلاتر البحث أو الحالة الحالية، أو ابدأ برفع بلاغ صيانة جديد.
+            </p>
+          </div>
+          <div className="pt-2 flex items-center justify-center gap-2">
+            {activeFiltersCount > 0 || searchQuery ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterStatus('all');
+                  setFilterPriority('all');
+                  setFilterCategory('all');
+                  setSearchQuery('');
+                }}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                مسح الفلاتر
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="px-4 py-2 rounded-xl bg-[#4A90D9] hover:bg-[#3A7BC8] text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" />
+              <span>تقديم بلاغ جديد</span>
+            </button>
+          </div>
         </div>
       )}
 
       {/* ========================================================================= */}
-      {/* 1. TICKET RECEIPT & DETAILS MODAL (Adaptive Mobile-First Dialog)           */}
+      {/* 1. TICKET RECEIPT & DETAILS MODAL                                         */}
       {/* ========================================================================= */}
       {selectedTicket && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden animate-in fade-in duration-150">
-          <div className="glass-card-t1 rounded-t-3xl sm:rounded-3xl max-w-2xl w-full max-h-[92vh] sm:max-h-[88vh] flex flex-col border border-white/80 shadow-2xl overflow-hidden bg-white/95 sm:bg-white/90 backdrop-blur-xl animate-in slide-in-from-bottom-4 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden">
+          <div className="rounded-t-3xl sm:rounded-2xl max-w-2xl w-full max-h-[92vh] sm:max-h-[90vh] flex flex-col border border-slate-200 shadow-2xl overflow-hidden bg-white">
             {/* Modal Header */}
-            <div className="shrink-0 px-4 py-3 sm:px-6 sm:py-4 border-b border-gray-100/90 bg-white/90 backdrop-blur-md">
-              {/* Top row: Badges and Quick Actions */}
+            <div className="shrink-0 px-4 py-3.5 sm:px-6 sm:py-4 border-b border-slate-200 bg-white">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="font-mono text-xs sm:text-sm font-extrabold text-[#4A90D9] bg-blue-50 px-2.5 py-1 rounded-xl border border-blue-200 shadow-2xs">
+                <div className="flex items-center gap-2.5 flex-wrap text-xs">
+                  <span className="font-mono tabular-nums text-xs sm:text-sm font-extrabold text-[#4A90D9]">
                     {selectedTicket.ticket_number}
                   </span>
-                  <span
-                    className={`text-xs font-bold px-2.5 py-1 rounded-xl border ${
-                      selectedTicket.status === 'completed'
-                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                        : selectedTicket.status === 'awaiting_parts_approval'
-                        ? 'bg-amber-50 text-amber-800 border-amber-200'
-                        : selectedTicket.status === 'parts_rejected'
-                        ? 'bg-rose-50 text-rose-800 border-rose-200'
-                        : selectedTicket.status === 'parts_partially_approved'
-                        ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
-                        : selectedTicket.status === 'parts_approved'
-                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                        : 'bg-purple-50 text-purple-800 border-purple-200'
-                    }`}
-                  >
-                    الحالة:{' '}
-                    {selectedTicket.status === 'submitted'
-                      ? 'مقدمة'
-                      : selectedTicket.status === 'in_progress'
-                      ? 'قيد التنفيذ'
-                      : selectedTicket.status === 'awaiting_parts_approval'
-                      ? 'بانتظار اعتماد القطع'
-                      : selectedTicket.status === 'parts_approved'
-                      ? 'اعتماد كامل للقطع'
-                      : selectedTicket.status === 'parts_partially_approved'
-                      ? 'قبول جزئي للقطع'
-                      : selectedTicket.status === 'parts_rejected'
-                      ? 'قطع معادة للمراجعة'
-                      : selectedTicket.status === 'completion_submitted'
-                      ? 'مراجعة الإنجاز'
-                      : selectedTicket.status === 'completed'
-                      ? userRole === 'system_admin' && selectedTicket.completion_rating != null
-                        ? `مكتمل (${selectedTicket.completion_rating}/10)`
-                        : 'مكتمل'
-                      : selectedTicket.status === 'returned_for_revision'
-                      ? 'معادة للمراجعة'
-                      : selectedTicket.status}
-                  </span>
+                  <span className="text-slate-300" aria-hidden="true">·</span>
+                  {(() => {
+                    const st = getStatusMeta(selectedTicket.status, userRole, selectedTicket.completion_rating);
+                    return (
+                      <span className={`inline-flex items-center gap-1.5 font-bold ${st.textColor}`}>
+                        <span className={`w-2 h-2 rounded-full ${st.dot}`} />
+                        <span>{st.label}</span>
+                      </span>
+                    );
+                  })()}
+                  <span className="text-slate-300" aria-hidden="true">·</span>
+                  {(() => {
+                    const pri = getPriorityMeta(selectedTicket.priority);
+                    return <span className={`font-bold ${pri.textClass}`}>الأولوية: {pri.label}</span>;
+                  })()}
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
+                    type="button"
                     onClick={() => {
                       setPrintHighlightLines([]);
                       setShowPrintModal(true);
                     }}
-                    className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-bold flex items-center gap-1 transition-all"
+                    className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                     title="استعراض وطباعة استمارة صرف قطع الغيار (A5)"
                   >
                     <Printer className="w-3.5 h-3.5" />
@@ -1250,8 +1487,9 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
 
                   {canUserEditTicket(selectedTicket) && (
                     <button
+                      type="button"
                       onClick={() => openEditTicketModal(selectedTicket)}
-                      className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#4A90D9] border border-blue-200 text-xs font-bold flex items-center gap-1 transition-all"
+                      className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                       <span className="hidden xs:inline">تعديل</span>
@@ -1260,16 +1498,18 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
 
                   {userRole === 'system_admin' && (
                     <button
+                      type="button"
                       onClick={() => handleDeleteTicket(selectedTicket.id)}
-                      className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-bold transition-all"
+                      className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-bold transition-colors cursor-pointer"
                       title="حذف التذكرة"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   )}
                   <button
+                    type="button"
                     onClick={() => setSelectedTicket(null)}
-                    className="p-1.5 sm:p-2 rounded-xl hover:bg-gray-100 text-gray-500 active:scale-95 transition-all"
+                    className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 transition-colors cursor-pointer"
                     title="إغلاق"
                   >
                     <X className="w-5 h-5" />
@@ -1277,67 +1517,99 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                 </div>
               </div>
 
-              {/* Subject Title */}
-              <h2 className="text-base sm:text-lg font-black text-[#1A1A2E] mt-2.5 leading-snug break-words">
+              <h2 className="text-base sm:text-lg font-extrabold text-[#0F172A] mt-2 leading-snug break-words">
                 {selectedTicket.subject}
               </h2>
+
+              {/* Visual Workflow Stepper */}
+              {selectedTicket.status !== 'cancelled' && (
+                <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between gap-1 overflow-x-auto">
+                  {LIFECYCLE_STEPS.map((step, i) => {
+                    const currentIdx = getLifecycleStepIndex(selectedTicket.status);
+                    const isDone = i < currentIdx || selectedTicket.status === 'completed';
+                    const isCurrent = i === currentIdx && selectedTicket.status !== 'completed';
+                    return (
+                      <div key={step.key} className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`w-5 h-5 rounded-full text-[10px] font-mono font-bold flex items-center justify-center ${
+                            isDone
+                              ? 'bg-emerald-600 text-white'
+                              : isCurrent
+                              ? 'bg-[#4A90D9] text-white'
+                              : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {isDone ? <Check className="w-3 h-3" /> : i + 1}
+                        </span>
+                        <span
+                          className={`text-[11px] font-semibold whitespace-nowrap ${
+                            isCurrent ? 'text-[#0F172A] font-bold' : isDone ? 'text-emerald-700' : 'text-slate-400'
+                          }`}
+                        >
+                          {step.label}
+                        </span>
+                        {i < LIFECYCLE_STEPS.length - 1 && (
+                          <span className="w-4 h-px bg-slate-200 mx-1 hidden sm:inline-block" aria-hidden="true" />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Scrollable Modal Body */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 sm:space-y-5 text-xs">
-              {/* Notifications / Alerts */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 text-xs bg-slate-50/40">
               {actionError && (
-                <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2 animate-in fade-in">
+                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{actionError}</span>
                 </div>
               )}
               {actionSuccess && (
-                <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2 animate-in fade-in">
+                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>{actionSuccess}</span>
                 </div>
               )}
 
-              {/* ========================================================================= */}
-              {/* ENGINEER ASSIGNMENT & TEAM CARD (1st selection = Blue Team Leader)       */}
-              {/* ========================================================================= */}
+              {/* ENGINEER ASSIGNMENT & TEAM CARD (1st selection = Blue Team Leader) */}
               <div
-                className={`p-3.5 sm:p-4 rounded-2xl border transition-all ${
+                className={`p-4 rounded-xl border ${
                   selectedTicket.assigned_technician_id
-                    ? 'bg-gradient-to-r from-blue-50/90 to-indigo-50/90 border-blue-200/90 shadow-2xs'
-                    : 'bg-gradient-to-r from-amber-50/90 to-orange-50/90 border-amber-300 shadow-2xs'
+                    ? 'bg-blue-50/60 border-blue-200'
+                    : 'bg-amber-50/70 border-amber-200'
                 }`}
               >
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                  <div className="flex items-start gap-2.5 flex-1">
+                  <div className="flex items-start gap-3 flex-1 min-w-0">
                     <div
                       className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
                         selectedTicket.assigned_technician_id
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'bg-amber-500 text-white shadow-xs'
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-amber-600 text-white'
                       }`}
                     >
                       {selectedTicket.assigned_technician_id ? (
                         (selectedTicket.technicians?.length || 0) > 1 ? (
-                          <Users className="w-5 h-5" />
+                          <Users className="w-4 h-4" />
                         ) : (
-                          <UserCheck className="w-5 h-5" />
+                          <UserCheck className="w-4 h-4" />
                         )
                       ) : (
-                        <Wrench className="w-5 h-5" />
+                        <Wrench className="w-4 h-4" />
                       )}
                     </div>
 
                     <div className="flex-1 min-w-0">
-                      <span className="text-[11px] font-bold text-gray-500 block">
+                      <span className="text-[11px] font-bold text-slate-600 block">
                         {(selectedTicket.technicians?.length || 0) > 1
                           ? `فريق الصيانة المعين (${selectedTicket.technicians?.length} مهندسين):`
                           : 'المهندس المعين واستلام البلاغ:'}
                       </span>
                       {selectedTicket.assigned_technician_id &&
                       (selectedTicket.technicians?.length || selectedTicket.technician) ? (
-                        <div className="space-y-1.5 mt-1">
+                        <div className="space-y-1.5 mt-1.5">
                           {(selectedTicket.technicians && selectedTicket.technicians.length > 0
                             ? selectedTicket.technicians
                             : selectedTicket.technician
@@ -1346,57 +1618,49 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                           ).map((tech: any, idx: number) => (
                             <div
                               key={tech.id}
-                              className={`flex items-center gap-1.5 flex-wrap px-2.5 py-1 rounded-xl border ${
+                              className={`flex items-center justify-between gap-2 flex-wrap px-3 py-1.5 rounded-lg border ${
                                 idx === 0
-                                  ? 'bg-blue-600 text-white border-blue-700 shadow-2xs'
-                                  : 'bg-white/90 text-slate-700 border-slate-200'
+                                  ? 'bg-blue-600 text-white border-blue-700'
+                                  : 'bg-white text-slate-800 border-slate-200'
                               }`}
                             >
-                              <span className="font-extrabold text-xs">
-                                {tech.full_name}
-                              </span>
+                              <span className="font-bold text-xs">{tech.full_name}</span>
                               <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded-lg ${
-                                  idx === 0
-                                    ? 'bg-white/20 text-white border border-white/30'
-                                    : 'bg-slate-100 text-slate-600 border border-slate-200'
+                                className={`text-[10px] font-semibold ${
+                                  idx === 0 ? 'text-blue-100' : 'text-slate-500'
                                 }`}
                               >
                                 {idx === 0
                                   ? (selectedTicket.technicians?.length || 0) > 1
                                     ? 'قائد الفريق (مخوّل بالتعديل)'
                                     : 'معين ومقيد عليه'
-                                  : 'عضو فريق • قراءة فقط'}
+                                  : 'عضو فريق · قراءة فقط'}
                               </span>
                             </div>
                           ))}
                         </div>
                       ) : (
-                        <div className="flex items-center gap-1.5 mt-0.5">
-                          <span className="font-extrabold text-sm text-amber-900">
-                            بلاغ شاغر (لم يُعين مهندس بعد)
-                          </span>
-                          <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-                        </div>
+                        <span className="font-extrabold text-sm text-amber-900 mt-1 block">
+                          بلاغ شاغر (لم يُعين مهندس بعد)
+                        </span>
                       )}
                     </div>
                   </div>
 
                   {/* Actions for Engineer Claim & Admin Assignment */}
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto shrink-0">
-                    {/* Quick Claim Button for Engineers */}
                     {(userRole === 'network_engineer' || userRole === 'support_engineer') &&
                       !selectedTicket.assigned_technician_id && (
                         <button
+                          type="button"
                           onClick={() => handleAssignEngineer(myEmpId)}
-                          className="w-full sm:w-auto px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 active:scale-95 transition-all flex items-center justify-center gap-1.5"
+                          className="w-full sm:w-auto px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <Wrench className="w-3.5 h-3.5" />
                           <span>استلام البلاغ باسمي الآن</span>
                         </button>
                       )}
 
-                    {/* Quick Searchable Engineer Assignment for Admins / Managers (vacant tickets only; team mode exclusive to system_admin) */}
                     {(userRole === 'system_admin' || userRole === 'approval_authority') && (
                       <div className="relative flex items-center gap-1.5 w-full sm:w-auto">
                         {!selectedTicket.assigned_technician_id &&
@@ -1413,7 +1677,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                   setDraftTeamIds([]);
                                 }
                               }}
-                              className="w-full sm:w-auto px-3 py-1.5 rounded-xl bg-white border border-gray-300 hover:border-[#4A90D9] text-xs font-bold text-[#1A1A2E] shadow-2xs flex items-center justify-between sm:justify-start gap-1.5 transition-all cursor-pointer"
+                              className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:border-[#4A90D9] text-xs font-bold text-[#0F172A] flex items-center justify-between sm:justify-start gap-1.5 transition-colors cursor-pointer"
                             >
                               <UserCheck className="w-3.5 h-3.5 text-[#4A90D9]" />
                               <span>
@@ -1424,7 +1688,6 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                             </button>
                           )}
 
-                        {/* Unassign button if already assigned and user is admin (resets status to submitted regardless of current status) */}
                         {userRole === 'system_admin' && selectedTicket.assigned_technician_id && (
                           <button
                             type="button"
@@ -1434,7 +1697,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                               setDraftTeamIds([]);
                               handleAssignEngineer(null);
                             }}
-                            className="px-3 py-1.5 rounded-xl bg-white/90 hover:bg-rose-50 text-rose-600 border border-rose-200 text-xs font-bold transition-all cursor-pointer"
+                            className="px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold transition-colors cursor-pointer"
                             title="إلغاء تعيين المهندس/الفريق وإعادة الحالة إلى مقدمة"
                           >
                             إلغاء التعيين
@@ -1442,23 +1705,22 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                         )}
 
                         {assignSearchOpen && !selectedTicket.assigned_technician_id && (
-                          <div className="absolute right-0 sm:left-0 sm:right-auto top-full mt-1.5 w-80 bg-white rounded-2xl shadow-2xl border border-gray-200 p-2.5 z-50 space-y-2 animate-in fade-in duration-100">
-                            {/* Mode switcher: Single (default 1-click) vs Team (exclusive to system_admin) */}
+                          <div className="absolute right-0 sm:left-0 sm:right-auto top-full mt-1.5 w-80 bg-white rounded-xl shadow-2xl border border-slate-200 p-3 z-50 space-y-2.5">
                             {userRole === 'system_admin' && (
-                              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 text-[11px] font-bold">
+                              <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 text-[11px] font-bold">
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setIsTeamAssignMode(false);
                                     setDraftTeamIds([]);
                                   }}
-                                  className={`py-1.5 px-2 rounded-lg transition-all cursor-pointer ${
+                                  className={`py-1.5 px-2 rounded-md transition-colors cursor-pointer ${
                                     !isTeamAssignMode
-                                      ? 'bg-white text-[#1A1A2E] shadow-2xs'
-                                      : 'text-gray-500 hover:text-gray-800'
+                                      ? 'bg-white text-[#0F172A] shadow-2xs'
+                                      : 'text-slate-600 hover:text-slate-900'
                                   }`}
                                 >
-                                  تعيين فردي (تلقائي)
+                                  تعيين فردي
                                 </button>
                                 <button
                                   type="button"
@@ -1466,10 +1728,10 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                     setIsTeamAssignMode(true);
                                     setDraftTeamIds([]);
                                   }}
-                                  className={`py-1.5 px-2 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                                  className={`py-1.5 px-2 rounded-md transition-colors flex items-center justify-center gap-1 cursor-pointer ${
                                     isTeamAssignMode
-                                      ? 'bg-blue-600 text-white shadow-2xs'
-                                      : 'text-gray-600 hover:text-gray-900'
+                                      ? 'bg-blue-600 text-white'
+                                      : 'text-slate-600 hover:text-slate-900'
                                   }`}
                                 >
                                   <Users className="w-3 h-3" />
@@ -1479,7 +1741,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                             )}
 
                             {isTeamAssignMode && userRole === 'system_admin' && (
-                              <div className="text-[10px] bg-blue-50/90 border border-blue-200 text-blue-900 px-2.5 py-1.5 rounded-xl leading-relaxed">
+                              <div className="text-[11px] bg-blue-50 border border-blue-200 text-blue-900 px-2.5 py-1.5 rounded-lg leading-relaxed">
                                 <span className="font-bold">الاختيار الأول (باللون الأزرق)</span> يكون تلقائياً{' '}
                                 <span className="font-extrabold">قائد الفريق</span> والمخوّل الوحيد بالتعديل، وبقية الأعضاء{' '}
                                 <span className="font-bold">للقراءة فقط</span>.
@@ -1487,22 +1749,24 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                             )}
 
                             <div className="relative">
-                              <Search className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-2.5" />
+                              <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5" />
                               <input
                                 type="text"
                                 autoFocus
                                 placeholder="بحث بالاسم أو التخصص..."
                                 value={assignSearchQuery}
                                 onChange={(e) => setAssignSearchQuery(e.target.value)}
-                                className="w-full pr-8 pl-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-200 text-xs focus:outline-none focus:ring-1 focus:ring-[#4A90D9]"
+                                className="w-full pr-8 pl-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-[#4A90D9]"
                               />
                             </div>
 
                             <div className="max-h-48 overflow-y-auto space-y-1 text-xs">
                               {qualifiedEngineers
-                                .filter((emp) =>
-                                  emp.full_name.toLowerCase().includes(assignSearchQuery.toLowerCase()) ||
-                                  (emp.position?.name && emp.position.name.toLowerCase().includes(assignSearchQuery.toLowerCase()))
+                                .filter(
+                                  (emp) =>
+                                    emp.full_name.toLowerCase().includes(assignSearchQuery.toLowerCase()) ||
+                                    (emp.position?.name &&
+                                      emp.position.name.toLowerCase().includes(assignSearchQuery.toLowerCase()))
                                 )
                                 .map((emp) => {
                                   const selectedIndex = draftTeamIds.indexOf(emp.id);
@@ -1525,50 +1789,49 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                             : [...prev, emp.id]
                                         );
                                       }}
-                                      className={`w-full text-right p-2 rounded-xl flex items-center justify-between transition-all cursor-pointer border ${
+                                      className={`w-full text-right p-2 rounded-lg flex items-center justify-between transition-colors cursor-pointer border ${
                                         isTeamAssignMode && isLeaderSelection
-                                          ? 'bg-blue-600 text-white border-blue-700 font-bold shadow-xs'
+                                          ? 'bg-blue-600 text-white border-blue-700 font-bold'
                                           : isTeamAssignMode && isSelected
                                           ? 'bg-slate-100 text-slate-900 border-slate-300 font-semibold'
-                                          : 'border-transparent hover:bg-gray-50 text-gray-800 font-medium'
+                                          : 'border-transparent hover:bg-slate-50 text-slate-800 font-medium'
                                       }`}
                                     >
                                       <div className="min-w-0">
                                         <span className="block truncate">{emp.full_name}</span>
                                         <span
                                           className={`text-[10px] block truncate ${
-                                            isTeamAssignMode && isLeaderSelection
-                                              ? 'text-blue-100'
-                                              : 'text-gray-400'
+                                            isTeamAssignMode && isLeaderSelection ? 'text-blue-100' : 'text-slate-500'
                                           }`}
                                         >
-                                          {emp.position?.name || (emp.user?.role === 'network_engineer' ? 'مهندس شبكات' : 'مهندس دعم فني')}
+                                          {emp.position?.name ||
+                                            (emp.user?.role === 'network_engineer' ? 'مهندس شبكات' : 'مهندس دعم فني')}
                                         </span>
                                       </div>
 
                                       {isTeamAssignMode && isSelected && (
                                         <span
-                                          className={`text-[10px] font-bold px-2 py-0.5 rounded-lg shrink-0 ${
+                                          className={`text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0 ${
                                             isLeaderSelection
                                               ? 'bg-white text-blue-700'
                                               : 'bg-slate-200 text-slate-700'
                                           }`}
                                         >
-                                          {isLeaderSelection ? '1 • قائد الفريق' : `${selectedIndex + 1} • قراءة فقط`}
+                                          {isLeaderSelection ? '1 · قائد الفريق' : `${selectedIndex + 1} · قراءة فقط`}
                                         </span>
                                       )}
                                     </button>
                                   );
                                 })}
                               {qualifiedEngineers.length === 0 && (
-                                <p className="text-[11px] text-gray-400 p-2 text-center">
+                                <p className="text-[11px] text-slate-400 p-2 text-center">
                                   لا يوجد موظفون بصلاحية مهندس أو فني مسجلين
                                 </p>
                               )}
                             </div>
 
                             {isTeamAssignMode && userRole === 'system_admin' && (
-                              <div className="pt-2 border-t border-gray-100 space-y-2">
+                              <div className="pt-2 border-t border-slate-100 space-y-2">
                                 {draftTeamIds.length > 0 && (
                                   <div className="flex flex-wrap gap-1">
                                     {draftTeamIds.map((id, idx) => {
@@ -1576,13 +1839,15 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                       return (
                                         <span
                                           key={id}
-                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold ${
+                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold ${
                                             idx === 0
                                               ? 'bg-blue-600 text-white'
                                               : 'bg-slate-100 text-slate-700 border border-slate-200'
                                           }`}
                                         >
-                                          <span>{idx === 0 ? `قائد: ${emp?.full_name?.split(' ')[0]}` : emp?.full_name?.split(' ')[0]}</span>
+                                          <span>
+                                            {idx === 0 ? `قائد: ${emp?.full_name?.split(' ')[0]}` : emp?.full_name?.split(' ')[0]}
+                                          </span>
                                           <button
                                             type="button"
                                             onClick={() => setDraftTeamIds((prev) => prev.filter((x) => x !== id))}
@@ -1605,10 +1870,10 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                     setIsTeamAssignMode(false);
                                     setDraftTeamIds([]);
                                   }}
-                                  className={`w-full py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                                  className={`w-full py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                                     draftTeamIds.length > 0
-                                      ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs'
-                                      : 'bg-gray-100 text-gray-400 cursor-not-allowed'
+                                      ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                                      : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                                   }`}
                                 >
                                   {draftTeamIds.length > 1
@@ -1629,10 +1894,10 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
 
               {/* Read-Only Team Member Notice */}
               {isTeamMemberReadOnly && (
-                <div className="p-3.5 rounded-2xl bg-slate-100/90 border border-slate-300 text-slate-800 text-xs flex items-start gap-2.5 shadow-2xs">
+                <div className="p-3.5 rounded-xl bg-slate-100 border border-slate-300 text-slate-800 text-xs flex items-start gap-2.5">
                   <Eye className="w-4 h-4 text-slate-600 shrink-0 mt-0.5" />
                   <div className="space-y-0.5 leading-relaxed">
-                    <span className="font-extrabold block text-slate-900">
+                    <span className="font-extrabold block text-[#0F172A]">
                       تذكرة للقراءة فقط (عضو في فريق الصيانة)
                     </span>
                     <p className="text-[11px] text-slate-700">
@@ -1646,70 +1911,65 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                 </div>
               )}
 
-              {/* Ticket Information Grid (Responsive 1-col on mobile, 2-col on desktop) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 p-3.5 sm:p-4 rounded-2xl bg-white/70 border border-white/80 text-xs shadow-2xs">
-                <div className="p-2.5 rounded-xl bg-gray-50/70 border border-gray-100">
-                  <span className="text-[#8E8E93] block text-[11px] font-semibold">صاحب البلاغ:</span>
-                  <span className="font-extrabold text-[#1A1A2E] text-xs sm:text-sm block mt-0.5 truncate">
+              {/* Structured Info Sheet (Clean Hairline Dividers, Zero Card Nesting) */}
+              <div className="bg-white rounded-xl border border-slate-200 divide-y sm:divide-y-0 sm:grid sm:grid-cols-2">
+                <div className="p-3.5 sm:border-b sm:border-l border-slate-100">
+                  <span className="text-slate-500 block text-[11px] font-semibold">صاحب البلاغ</span>
+                  <span className="font-bold text-[#0F172A] text-xs sm:text-sm block mt-0.5 truncate">
                     {selectedTicket.requester?.full_name || 'غير معروف'}
                   </span>
-                  {selectedTicket.actual_reporter_name && selectedTicket.actual_reporter_name !== selectedTicket.requester?.full_name && (
-                    <span className="text-[10px] text-blue-700 block mt-0.5 font-medium">
-                      مقدم البلاغ الفعلي: {selectedTicket.actual_reporter_name}
-                    </span>
-                  )}
+                  {selectedTicket.actual_reporter_name &&
+                    selectedTicket.actual_reporter_name !== selectedTicket.requester?.full_name && (
+                      <span className="text-[11px] text-blue-700 block mt-0.5 font-medium">
+                        مقدم البلاغ الفعلي: {selectedTicket.actual_reporter_name}
+                      </span>
+                    )}
                 </div>
 
-                <div className="p-2.5 rounded-xl bg-gray-50/70 border border-gray-100">
-                  <span className="text-[#8E8E93] block text-[11px] font-semibold">الأصل المرتبط:</span>
-                  <span className="font-extrabold text-[#1A1A2E] text-xs sm:text-sm block mt-0.5 truncate">
+                <div className="p-3.5 sm:border-b border-slate-100">
+                  <span className="text-slate-500 block text-[11px] font-semibold">الأصل المرتبط</span>
+                  <span className="font-bold text-[#0F172A] text-xs sm:text-sm block mt-0.5 truncate">
                     {selectedTicket.asset?.display_name
                       ? `${selectedTicket.asset.display_name} (${selectedTicket.asset.asset_tag})`
                       : 'بدون أصل محدد'}
                   </span>
                 </div>
 
-                <div className="p-2.5 rounded-xl bg-gray-50/70 border border-gray-100">
-                  <span className="text-[#8E8E93] block text-[11px] font-semibold">الأولوية والتصنيف:</span>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        selectedTicket.priority === 'critical'
-                          ? 'bg-rose-100 text-rose-800'
-                          : selectedTicket.priority === 'high'
-                          ? 'bg-amber-100 text-amber-800'
-                          : 'bg-slate-100 text-slate-800'
-                      }`}
-                    >
-                      {selectedTicket.priority === 'critical' ? 'حرجة' : selectedTicket.priority === 'high' ? 'عالية' : 'متوسطة'}
-                    </span>
-                    <span className="font-bold text-[#1A1A2E] text-xs truncate">
-                      {selectedTicket.issue_category}
+                <div className="p-3.5 sm:border-l border-slate-100">
+                  <span className="text-slate-500 block text-[11px] font-semibold">التصنيف والأولوية</span>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span className="font-bold text-[#0F172A] text-xs">{selectedTicket.issue_category}</span>
+                    <span className="text-slate-300" aria-hidden="true">·</span>
+                    <span className={`font-bold text-xs ${getPriorityMeta(selectedTicket.priority).textClass}`}>
+                      {getPriorityMeta(selectedTicket.priority).label}
                     </span>
                   </div>
                 </div>
 
-                <div className="p-2.5 rounded-xl bg-gray-50/70 border border-gray-100">
-                  <span className="text-[#8E8E93] block text-[11px] font-semibold">تاريخ التقديم:</span>
-                  <span className="font-mono font-bold text-[#1A1A2E] text-xs block mt-0.5">
-                    {new Date(selectedTicket.created_at).toLocaleDateString('ar-SA')} -{' '}
-                    {new Date(selectedTicket.created_at).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })}
+                <div className="p-3.5">
+                  <span className="text-slate-500 block text-[11px] font-semibold">تاريخ التقديم</span>
+                  <span className="font-mono tabular-nums font-bold text-[#0F172A] text-xs block mt-0.5">
+                    {new Date(selectedTicket.created_at).toLocaleDateString('ar-SA')} ·{' '}
+                    {new Date(selectedTicket.created_at).toLocaleTimeString('ar-SA', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
                   </span>
                 </div>
               </div>
 
               {/* Description */}
-              <div className="space-y-1.5">
-                <span className="text-xs font-bold text-[#1A1A2E] block">تفاصيل ووصف العطل:</span>
-                <p className="text-xs text-[#4A4A5A] p-3.5 rounded-2xl bg-white/70 border border-white/80 leading-relaxed break-words whitespace-pre-wrap">
+              <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-1.5">
+                <span className="text-xs font-extrabold text-[#0F172A] block">تفاصيل ووصف العطل</span>
+                <p className="text-xs text-slate-700 leading-relaxed break-words whitespace-pre-wrap">
                   {selectedTicket.description || 'لا يوجد وصف مدخل'}
                 </p>
               </div>
 
               {/* If returned for revision */}
               {selectedTicket.return_reason && (
-                <div className="p-3.5 rounded-2xl bg-rose-50/90 border border-rose-200 text-rose-900 text-xs space-y-1 animate-in fade-in">
-                  <span className="font-bold block flex items-center gap-1.5">
+                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs space-y-1">
+                  <span className="font-bold flex items-center gap-1.5">
                     <AlertTriangle className="w-4 h-4 text-rose-600" />
                     <span>ملاحظات الإعادة للمراجعة:</span>
                   </span>
@@ -1717,7 +1977,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                 </div>
               )}
 
-              {/* Previously Approved Parts (Visible even when vacant/submitted or assigned to a new engineer) */}
+              {/* Previously Approved Parts (Visible even when vacant/submitted or reassigned) */}
               {selectedTicket.status !== 'parts_approved' &&
                 selectedTicket.status !== 'parts_partially_approved' &&
                 (() => {
@@ -1730,17 +1990,15 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   if (approvedReqs.length === 0) return null;
 
                   return (
-                    <div className="p-3.5 rounded-2xl bg-emerald-50/90 border border-emerald-200 text-emerald-950 text-xs space-y-2 shadow-2xs">
+                    <div className="p-4 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-950 text-xs space-y-2.5">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                           <div>
-                            <span className="font-extrabold block">
-                              قطع الغيار المعتمدة لهذه التذكرة
-                            </span>
+                            <span className="font-extrabold block">قطع الغيار المعتمدة لهذه التذكرة</span>
                             {userRole !== 'specialist_employee' && (
                               <span className="text-[11px] text-emerald-700">
-                                (معتمدة مسبقاً ومحجوزة للتنفيذ على هذه التذكرة)
+                                معتمدة مسبقاً ومحجوزة للتنفيذ على هذه التذكرة
                               </span>
                             )}
                           </div>
@@ -1753,7 +2011,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                               setPrintHighlightLines([]);
                               setShowPrintModal(true);
                             }}
-                            className="px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs self-start sm:self-auto cursor-pointer"
+                            className="px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-bold flex items-center gap-1.5 transition-colors self-start sm:self-auto cursor-pointer"
                           >
                             <Printer className="w-3.5 h-3.5" />
                             <span>طباعة استمارة الصرف (A5)</span>
@@ -1761,7 +2019,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                         )}
                       </div>
 
-                      <div className="space-y-1.5 pt-1.5 border-t border-emerald-200/80">
+                      <div className="space-y-1.5 pt-2 border-t border-emerald-200/80">
                         {approvedReqs.map((pr: any) => (
                           <div key={pr.id} className="space-y-1">
                             {pr.lines?.map((line: any) => {
@@ -1769,13 +2027,13 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                               return (
                                 <div
                                   key={line.id}
-                                  className="flex items-center justify-between p-2 rounded-xl bg-white border border-emerald-200 text-xs"
+                                  className="flex items-center justify-between p-2.5 rounded-lg bg-white border border-emerald-200 text-xs"
                                 >
                                   <div className="flex items-center gap-2">
                                     <Package className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                    <span className="font-bold text-gray-800">{inv?.name_ar || 'صنف'}</span>
+                                    <span className="font-bold text-slate-800">{inv?.name_ar || 'صنف'}</span>
                                   </div>
-                                  <span className="font-mono font-bold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-lg">
+                                  <span className="font-mono tabular-nums font-bold text-emerald-800">
                                     الكمية المعتمدة: {line.quantity_approved ?? line.quantity_requested}
                                   </span>
                                 </div>
@@ -1788,32 +2046,33 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   );
                 })()}
 
-              {/* State Machine Transition Actions (Protected by RBAC) */}
-              <div className={`rounded-2xl space-y-3.5 ${userRole === 'specialist_employee' ? 'p-0 bg-transparent border-0' : 'p-4 bg-[#EDE6FA]/50 border border-[#B8A9E8]/40'}`}>
+              {/* State Machine Transition Actions */}
+              <div
+                className={`rounded-xl space-y-3.5 ${
+                  userRole === 'specialist_employee' ? 'p-0 bg-transparent border-0' : 'p-4 bg-white border border-slate-200'
+                }`}
+              >
                 {userRole !== 'specialist_employee' && (
-                  <div className="flex flex-col xs:flex-row items-start xs:items-center justify-between gap-1">
-                    <h4 className="text-xs font-extrabold text-[#1A1A2E]">
-                      إجراءات دورة حياة البلاغ (State Machine)
-                    </h4>
-                    <span className="text-[11px] font-mono text-[#4A4A5A]">
-                      الدور: {currentUser?.role}
-                    </span>
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                    <h4 className="text-xs font-extrabold text-[#0F172A]">إجراءات متابعة وتنفيذ البلاغ</h4>
+                    <span className="text-[11px] font-mono text-slate-500">{currentUser?.role}</span>
                   </div>
                 )}
 
-                {/* Action: Accept (strictly for assigned engineer or any engineer if ticket is vacant) */}
+                {/* Action: Accept */}
                 {selectedTicket.status === 'submitted' && (
                   <div className="space-y-2.5">
                     {(userRole === 'network_engineer' || userRole === 'support_engineer') &&
                     (!selectedTicket.assigned_technician_id || isAssignedTechnician) ? (
                       <button
+                        type="button"
                         onClick={() => handleTransition('accept')}
-                        className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#4A90D9] text-white text-xs font-bold hover:bg-[#3b7dc1] active:scale-95 transition-all shadow-xs cursor-pointer"
+                        className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#4A90D9] text-white text-xs font-bold hover:bg-[#3A7BC8] transition-colors cursor-pointer"
                       >
                         قبول التذكرة وبدء الصيانة
                       </button>
                     ) : (
-                      <div className="p-3 rounded-2xl bg-amber-50/90 border border-amber-200 text-xs flex items-center gap-2 text-amber-900">
+                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs flex items-center gap-2 text-amber-900">
                         <Lock className="w-4 h-4 text-amber-600 shrink-0" />
                         <span>
                           {isTeamMemberReadOnly
@@ -1825,9 +2084,9 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                       </div>
                     )}
 
-                    {/* Manager Cancel Button */}
                     {userRole === 'system_admin' && (
                       <button
+                        type="button"
                         onClick={() => {
                           confirmDialog({
                             title: 'تأكيد إلغاء التذكرة',
@@ -1837,7 +2096,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                             },
                           });
                         }}
-                        className="w-full sm:w-auto px-4 py-2.5 rounded-xl glass-button-t4 text-rose-700 text-xs font-bold active:scale-95 transition-all cursor-pointer"
+                        className="w-full sm:w-auto px-4 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition-colors cursor-pointer"
                       >
                         إلغاء التذكرة
                       </button>
@@ -1845,19 +2104,16 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   </div>
                 )}
 
-                {/* ========================================================================= */}
-                {/* 1. In Progress or Rejected: Engineer CAN modify parts and repair details   */}
-                {/* ========================================================================= */}
+                {/* In Progress or Parts Rejected */}
                 {(selectedTicket.status === 'in_progress' || selectedTicket.status === 'parts_rejected') && (
-                  <div className="space-y-3">
-                    {/* Notice if parts request was rejected / returned by admin */}
+                  <div className="space-y-3.5">
                     {selectedTicket.status === 'parts_rejected' && (
-                      <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 text-xs space-y-1.5 animate-in fade-in">
+                      <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs space-y-1.5">
                         <div className="flex items-center gap-1.5 font-bold">
                           <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
                           <span>تم إرجاع طلب قطع الغيار من مدير النظام للمراجعة:</span>
                         </div>
-                        <p className="text-xs leading-relaxed bg-white/80 p-2.5 rounded-xl border border-rose-200 font-medium">
+                        <p className="text-xs leading-relaxed bg-white p-2.5 rounded-lg border border-rose-200 font-medium">
                           {selectedTicket.return_reason || 'يرجى مراجعة وتعديل كميات أو أصناف قطع الغيار وإعادة إرسال الطلب.'}
                         </p>
                       </div>
@@ -1865,23 +2121,19 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
 
                     {isAssignedTechnician ? (
                       <>
-                        {/* Part request subsection: Active & Editable */}
-                        <div className="p-3.5 rounded-2xl bg-white/80 border border-white/70 space-y-2.5">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-[#1A1A2E] block">
-                              تحديد وطلب قطع الغيار المطلوبة من المخزون:
+                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                          <div className="flex items-center justify-between flex-wrap gap-1">
+                            <span className="text-xs font-bold text-[#0F172A]">
+                              تحديد وطلب قطع الغيار المطلوبة من المخزون
                             </span>
-                            <span className="text-[11px] text-gray-500">
-                              (متاح للتعديل قبل إرسال الطلب للمدير)
-                            </span>
+                            <span className="text-[11px] text-slate-500">متاح للتعديل قبل الإرسال للمدير</span>
                           </div>
 
-                          {/* Responsive Part Add Form */}
                           <div className="flex flex-col sm:flex-row gap-2">
                             <select
                               value={requestPartItem}
                               onChange={(e) => setRequestPartItem(e.target.value)}
-                              className="w-full flex-1 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#4A90D9]"
+                              className="w-full flex-1 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#4A90D9]"
                             >
                               <option value="">اختر قطعة الغيار من المخزون...</option>
                               {inventoryItems.map((item) => (
@@ -1898,7 +2150,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                 value={requestPartQty}
                                 onFocus={(e) => e.target.select()}
                                 onChange={(e) => setRequestPartQty(Math.max(1, Number(e.target.value)))}
-                                className="w-20 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs text-center font-bold"
+                                className="w-20 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-center font-mono font-bold"
                               />
                               <button
                                 type="button"
@@ -1915,17 +2167,16 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                   setRequestPartItem('');
                                   setRequestPartQty(1);
                                 }}
-                                className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-gray-900 text-white text-xs font-bold active:scale-95 transition-all hover:bg-black"
+                                className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-[#0F172A] text-white text-xs font-bold hover:bg-slate-800 transition-colors cursor-pointer"
                               >
                                 إضافة
                               </button>
                             </div>
                           </div>
 
-                          {/* Part lines list with delete capability */}
                           {partLines.length > 0 && (
                             <div className="space-y-1.5 pt-2">
-                              <span className="text-[11px] font-bold text-gray-700 block">
+                              <span className="text-[11px] font-bold text-slate-700 block">
                                 القطع المضافة لطلب الصرف ({partLines.length}):
                               </span>
                               {partLines.map((pl, idx) => {
@@ -1934,24 +2185,24 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                 return (
                                   <div
                                     key={idx}
-                                    className="flex items-center justify-between text-xs bg-white p-2.5 rounded-xl border border-gray-200 shadow-2xs"
+                                    className="flex items-center justify-between text-xs bg-white p-2.5 rounded-lg border border-slate-200"
                                   >
                                     <div className="space-y-0.5">
-                                      <span className="font-semibold text-[#1A1A2E] block">
+                                      <span className="font-semibold text-[#0F172A] block">
                                         {invItem?.name_ar || 'صنف غير معروف'}
                                       </span>
-                                      <span className="text-[10px] text-gray-500 font-mono">
+                                      <span className="text-[11px] text-slate-500 font-mono tabular-nums">
                                         المتاح بالمخزون: {available}
                                       </span>
                                     </div>
                                     <div className="flex items-center gap-2">
-                                      <span className="font-bold font-mono text-blue-700 bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-200">
+                                      <span className="font-bold font-mono tabular-nums text-blue-700">
                                         الكمية: {pl.requestedQty}
                                       </span>
                                       <button
                                         type="button"
                                         onClick={() => setPartLines(partLines.filter((_, i) => i !== idx))}
-                                        className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-all"
+                                        className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
                                         title="إزالة الصنف من القائمة"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
@@ -1961,13 +2212,14 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                 );
                               })}
                               <button
+                                type="button"
                                 onClick={() => {
                                   const linesCopy = [...partLines];
                                   handleTransition('request_parts');
                                   setPrintHighlightLines(linesCopy);
                                   setShowPrintModal(true);
                                 }}
-                                className="mt-2 w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold active:scale-95 transition-all shadow-xs flex items-center justify-center gap-2"
+                                className="mt-2 w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
                               >
                                 <Send className="w-4 h-4" />
                                 <span>إرسال طلب قطع الغيار للمدير للاعتماد (مع فتح استمارة A5 للطباعة)</span>
@@ -1976,21 +2228,21 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                           )}
                         </div>
 
-                        {/* Submit completion if no parts needed */}
-                        <div className="space-y-2 pt-1 border-t border-gray-200/60">
-                          <label className="text-xs font-bold text-gray-700 block">
-                            ملخص الأعمال المنجزة (في حال انتهاء الصيانة بدون طلب قطع إضافية):
+                        <div className="space-y-2 pt-2 border-t border-slate-100">
+                          <label className="text-xs font-bold text-slate-700 block">
+                            ملخص الأعمال المنجزة (في حال انتهاء الصيانة بدون طلب قطع إضافية)
                           </label>
                           <textarea
                             placeholder="اكتب ملخص ما تم إنجازه لإغلاق البلاغ..."
                             value={actionComment}
                             onChange={(e) => setActionComment(e.target.value)}
-                            className="w-full p-3 rounded-xl bg-white/90 border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#4A90D9]"
+                            className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#4A90D9] focus:bg-white"
                             rows={2}
                           />
                           <button
+                            type="button"
                             onClick={() => handleTransition('submit_completion')}
-                            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 active:scale-95 transition-all shadow-xs flex items-center justify-center gap-1.5"
+                            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <Check className="w-4 h-4" />
                             <span>تقديم إشعار انتهاء الصيانة للمراجعة</span>
@@ -1998,7 +2250,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                         </div>
                       </>
                     ) : (
-                      <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 text-xs flex items-center gap-2 text-amber-900">
+                      <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs flex items-center gap-2 text-amber-900">
                         <Lock className="w-4 h-4 text-amber-600 shrink-0" />
                         <span>
                           {isTeamMemberReadOnly
@@ -2010,13 +2262,10 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   </div>
                 )}
 
-                {/* ========================================================================= */}
-                {/* 2. Parts Approved / Partially Approved: Parts Editing is LOCKED for Tech  */}
-                {/* ========================================================================= */}
+                {/* Parts Approved / Partially Approved */}
                 {(selectedTicket.status === 'parts_approved' || selectedTicket.status === 'parts_partially_approved') && (
-                  <div className="space-y-3 animate-in fade-in">
+                  <div className="space-y-3">
                     {userRole === 'specialist_employee' ? (
-                      /* Specialist Employee: Show ONLY the dispensed parts */
                       <div className="space-y-1.5">
                         {selectedTicket.partRequests
                           ?.filter((pr: any) => pr.status === 'approved' || pr.status === 'partially_approved')
@@ -2027,13 +2276,13 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                 return (
                                   <div
                                     key={line.id}
-                                    className="flex items-center justify-between p-3 rounded-2xl bg-white border border-emerald-200 text-xs shadow-2xs"
+                                    className="flex items-center justify-between p-3 rounded-xl bg-white border border-emerald-200 text-xs"
                                   >
                                     <div className="flex items-center gap-2">
                                       <Package className="w-4 h-4 text-emerald-600" />
-                                      <span className="font-bold text-gray-800">{inv?.name_ar || 'صنف'}</span>
+                                      <span className="font-bold text-slate-800">{inv?.name_ar || 'صنف'}</span>
                                     </div>
-                                    <span className="font-mono font-bold text-emerald-800 bg-emerald-100 px-3 py-1 rounded-xl">
+                                    <span className="font-mono tabular-nums font-bold text-emerald-800">
                                       الكمية: {line.quantity_approved ?? line.quantity_requested}
                                     </span>
                                   </div>
@@ -2044,8 +2293,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                       </div>
                     ) : (
                       <>
-                        {/* Locked notice */}
-                        <div className="p-3.5 rounded-2xl bg-emerald-50/90 border border-emerald-200 text-emerald-950 text-xs space-y-2 shadow-2xs">
+                        <div className="p-4 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-950 text-xs space-y-2.5">
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
                               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
@@ -2056,7 +2304,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                     : 'تم اعتماد قبول جزئي لقطع الغيار وحجزها بالمخزون'}
                                 </span>
                                 <span className="text-[11px] text-emerald-700">
-                                  (تم قفل تعديل طلب القطع بعد اعتماد الصرف من قبل المدير)
+                                  تم قفل تعديل طلب القطع بعد اعتماد الصرف من قبل المدير
                                 </span>
                               </div>
                             </div>
@@ -2067,14 +2315,13 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                 setPrintHighlightLines([]);
                                 setShowPrintModal(true);
                               }}
-                              className="px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs self-start sm:self-auto"
+                              className="px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-bold flex items-center gap-1.5 transition-colors self-start sm:self-auto cursor-pointer"
                             >
                               <Printer className="w-3.5 h-3.5" />
                               <span>طباعة استمارة الصرف (A5)</span>
                             </button>
                           </div>
 
-                          {/* Display approved parts list (Read-Only) */}
                           <div className="space-y-1.5 pt-2 border-t border-emerald-200/80">
                             <span className="text-[11px] font-bold text-emerald-900 block">
                               الأصناف والكميات المعتمدة للصيانة:
@@ -2088,10 +2335,10 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                     return (
                                       <div
                                         key={line.id}
-                                        className="flex items-center justify-between p-2 rounded-xl bg-white border border-emerald-200 text-xs"
+                                        className="flex items-center justify-between p-2 rounded-lg bg-white border border-emerald-200 text-xs"
                                       >
-                                        <span className="font-bold text-gray-800">{inv?.name_ar || 'صنف'}</span>
-                                        <span className="font-mono font-bold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-lg">
+                                        <span className="font-bold text-slate-800">{inv?.name_ar || 'صنف'}</span>
+                                        <span className="font-mono tabular-nums font-bold text-emerald-800">
                                           الكمية المعتمدة: {line.quantity_approved ?? line.quantity_requested}
                                         </span>
                                       </div>
@@ -2102,29 +2349,29 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                           </div>
                         </div>
 
-                        {/* Submit completion after work done with approved parts */}
                         {isAssignedTechnician ? (
-                          <div className="p-3.5 rounded-2xl bg-white/80 border border-white/70 space-y-2">
-                            <label className="text-xs font-bold text-gray-800 block">
-                              ملخص الأعمال المنجزة للإغلاق (بعد استخدام القطع المعتمدة):
+                          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                            <label className="text-xs font-bold text-slate-800 block">
+                              ملخص الأعمال المنجزة للإغلاق (بعد استخدام القطع المعتمدة)
                             </label>
                             <textarea
                               placeholder="دوّن تفاصيل ما تم تركيبه وإصلاحه..."
                               value={actionComment}
                               onChange={(e) => setActionComment(e.target.value)}
-                              className="w-full p-3 rounded-xl bg-white border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#4A90D9]"
+                              className="w-full p-3 rounded-xl bg-white border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#4A90D9]"
                               rows={2}
                             />
                             <button
+                              type="button"
                               onClick={() => handleTransition('submit_completion')}
-                              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 active:scale-95 transition-all shadow-xs flex items-center justify-center gap-1.5"
+                              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               <Check className="w-4 h-4" />
                               <span>اكتمال العملية كمنجزة</span>
                             </button>
                           </div>
                         ) : (
-                          <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 text-xs flex items-center gap-2 text-amber-900">
+                          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs flex items-center gap-2 text-amber-900">
                             <Lock className="w-4 h-4 text-amber-600 shrink-0" />
                             <span>
                               {isTeamMemberReadOnly
@@ -2138,14 +2385,11 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   </div>
                 )}
 
-                {/* ========================================================================= */}
-                {/* 3. Action: Parts Approval Section (Strict System Admin Exclusive RBAC)      */}
-                {/* ========================================================================= */}
+                {/* Parts Approval Section */}
                 {selectedTicket.status === 'awaiting_parts_approval' && (
-                  <div className="space-y-3.5 animate-in fade-in">
-                    {/* Role Gate: If NOT System Admin -> Exact text requested: 'طلب قطع الغيار بإنتظار اعتماد المدير' */}
+                  <div className="space-y-3.5">
                     {userRole !== 'system_admin' ? (
-                      <div className="p-4 rounded-2xl bg-amber-50/90 border border-amber-200/90 text-xs space-y-3 shadow-2xs">
+                      <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs space-y-3">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <Clock className="w-5 h-5 text-amber-600 shrink-0" />
@@ -2160,14 +2404,13 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                               setPrintHighlightLines([]);
                               setShowPrintModal(true);
                             }}
-                            className="px-3 py-1.5 rounded-xl bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs self-start sm:self-auto"
+                            className="px-3 py-1.5 rounded-lg bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold flex items-center gap-1.5 transition-colors self-start sm:self-auto cursor-pointer"
                           >
                             <Printer className="w-3.5 h-3.5" />
                             <span>طباعة استمارة الطلب (A5)</span>
                           </button>
                         </div>
 
-                        {/* Read-only listing for technician / employee */}
                         <div className="space-y-2 pt-2 border-t border-amber-200/70">
                           <span className="text-[11px] font-bold text-amber-900 block">
                             القطع المطلوبة للصيانة من المخزون:
@@ -2182,22 +2425,19 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                   return (
                                     <div
                                       key={line.id}
-                                      className="flex items-center justify-between p-2.5 rounded-xl bg-white border border-amber-200 text-xs shadow-2xs"
+                                      className="flex items-center justify-between p-2.5 rounded-lg bg-white border border-amber-200 text-xs"
                                     >
                                       <div>
-                                        <span className="font-bold text-[#1A1A2E] block">
+                                        <span className="font-bold text-[#0F172A] block">
                                           {invItem?.name_ar || 'صنف غير محدد'}
                                         </span>
-                                        <span className="text-[10px] text-gray-500 font-mono">
-                                          الرصيد المتاح بالمخزون: {available} قطعة
+                                        <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+                                          الرصيد المتاح: {available} قطعة
                                         </span>
                                       </div>
-                                      <div className="text-right">
-                                        <span className="text-[10px] text-gray-500 block">الكمية المطلوبة</span>
-                                        <span className="font-mono font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-lg border border-blue-200">
-                                          {line.quantity_requested}
-                                        </span>
-                                      </div>
+                                      <span className="font-mono tabular-nums font-bold text-blue-700">
+                                        المطلوب: {line.quantity_requested}
+                                      </span>
                                     </div>
                                   );
                                 })}
@@ -2206,28 +2446,21 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                         </div>
                       </div>
                     ) : (
-                      /* System Admin Exclusive Workspace: Item quantities modification and full/partial approval */
-                      <div className="p-4 rounded-2xl bg-white/95 border border-indigo-200 shadow-md space-y-4">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-gray-100">
-                          <div className="flex items-center gap-2">
-                            <Shield className="w-5 h-5 text-indigo-600 shrink-0" />
-                            <div>
-                              <h5 className="font-extrabold text-sm text-[#1A1A2E]">
-                                اعتماد أو إرجاع طلب قطع الغيار (صلاحية مدير النظام)
-                              </h5>
-                              <p className="text-[11px] text-[#4A4A5A]">
-                                يمكنك تعديل الكمية المعتمدة لكل صنف لقبول جزئي، بينما اختيار الأصناف وإلغائها مقصور على المهندس فقط.
-                              </p>
-                            </div>
+                      <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-4">
+                        <div className="flex items-center gap-2 pb-2 border-b border-slate-200">
+                          <Shield className="w-5 h-5 text-indigo-600 shrink-0" />
+                          <div>
+                            <h5 className="font-extrabold text-sm text-[#0F172A]">
+                              اعتماد أو إرجاع طلب قطع الغيار (صلاحية مدير النظام)
+                            </h5>
+                            <p className="text-[11px] text-slate-600">
+                              يمكنك تعديل الكمية المعتمدة لكل صنف لقبول جزئي، بينما اختيار الأصناف وإلغائها مقصور على المهندس فقط.
+                            </p>
                           </div>
-                          <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 self-start sm:self-auto font-mono">
-                            System Admin Only
-                          </span>
                         </div>
 
-                        {/* Items Quantity Modification Table */}
                         <div className="space-y-2.5">
-                          <span className="text-xs font-bold text-[#1A1A2E] block">
+                          <span className="text-xs font-bold text-[#0F172A] block">
                             قائمة الأصناف المطلوبة وتحديد الكميات المصروفة:
                           </span>
                           {selectedTicket.partRequests
@@ -2247,41 +2480,38 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                   return (
                                     <div
                                       key={line.id}
-                                      className={`p-3 rounded-2xl border transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
+                                      className={`p-3 rounded-xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
                                         isZero
-                                          ? 'bg-rose-50/60 border-rose-200'
+                                          ? 'bg-rose-50/70 border-rose-200'
                                           : isPartial
-                                          ? 'bg-amber-50/60 border-amber-200'
-                                          : 'bg-emerald-50/50 border-emerald-200'
+                                          ? 'bg-amber-50/70 border-amber-200'
+                                          : 'bg-white border-slate-200'
                                       }`}
                                     >
                                       <div className="space-y-1">
                                         <div className="flex items-center gap-2 flex-wrap">
-                                          <span className="font-extrabold text-[#1A1A2E] text-xs">
+                                          <span className="font-extrabold text-[#0F172A] text-xs">
                                             {invItem?.name_ar || 'صنف غير محدد'}
                                           </span>
                                           <span
-                                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                              isZero
-                                                ? 'bg-rose-100 text-rose-800'
-                                                : isPartial
-                                                ? 'bg-amber-100 text-amber-800'
-                                                : 'bg-emerald-100 text-emerald-800'
+                                            className={`text-[11px] font-bold ${
+                                              isZero ? 'text-rose-700' : isPartial ? 'text-amber-700' : 'text-emerald-700'
                                             }`}
                                           >
-                                            {isZero ? 'مستبعد (0)' : isPartial ? 'قبول جزئي' : 'اعتماد كامل'}
+                                            · {isZero ? 'مستبعد (0)' : isPartial ? 'قبول جزئي' : 'اعتماد كامل'}
                                           </span>
                                         </div>
-                                        <div className="flex items-center gap-3 text-[11px] text-gray-500 font-mono">
-                                          <span>الكمية المطلوبة: <b className="text-gray-900">{line.quantity_requested}</b></span>
-                                          <span>•</span>
-                                          <span>المتاح بالمخزون: <b className={available < line.quantity_requested ? 'text-rose-600' : 'text-emerald-700'}>{available}</b></span>
+                                        <div className="flex items-center gap-2 text-[11px] text-slate-600 font-mono tabular-nums">
+                                          <span>المطلوب: {line.quantity_requested}</span>
+                                          <span>·</span>
+                                          <span className={available < line.quantity_requested ? 'text-rose-600 font-bold' : 'text-emerald-700 font-bold'}>
+                                            المتاح: {available}
+                                          </span>
                                         </div>
                                       </div>
 
-                                      {/* Quantity Modification Input */}
                                       <div className="flex items-center gap-2 self-end sm:self-auto">
-                                        <span className="text-[11px] font-semibold text-gray-600">الكمية المعتمدة:</span>
+                                        <span className="text-[11px] font-semibold text-slate-600">المعتمد:</span>
                                         <input
                                           type="number"
                                           min="0"
@@ -2289,13 +2519,16 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                           value={currentApproved}
                                           onFocus={(e) => e.target.select()}
                                           onChange={(e) => {
-                                            const val = Math.max(0, Math.min(line.quantity_requested, Number(e.target.value) || 0));
+                                            const val = Math.max(
+                                              0,
+                                              Math.min(line.quantity_requested, Number(e.target.value) || 0)
+                                            );
                                             setAdminApprovalLines((prev) => ({
                                               ...prev,
                                               [line.inventory_item_id]: val,
                                             }));
                                           }}
-                                          className="w-20 px-2.5 py-1.5 rounded-xl bg-white border border-gray-300 font-mono font-bold text-center text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none shadow-2xs"
+                                          className="w-20 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 font-mono tabular-nums font-bold text-center text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                                         />
                                         <button
                                           type="button"
@@ -2305,7 +2538,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                               [line.inventory_item_id]: line.quantity_requested,
                                             }));
                                           }}
-                                          className="px-2 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-[10px] font-bold text-gray-700 transition-all"
+                                          className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-slate-700 transition-colors cursor-pointer"
                                           title="إعادة تعيين لكامل الكمية المطلوبة"
                                         >
                                           الكل
@@ -2318,10 +2551,9 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                             ))}
                         </div>
 
-                        {/* Admin comment or return reason */}
                         <div className="space-y-1.5 pt-1">
-                          <label className="text-xs font-bold text-[#1A1A2E] block">
-                            ملاحظات الاعتماد أو سبب الإرجاع للمهندس:
+                          <label className="text-xs font-bold text-[#0F172A] block">
+                            ملاحظات الاعتماد أو سبب الإرجاع للمهندس
                           </label>
                           <textarea
                             placeholder="اكتب ملاحظاتك هنا (إلزامية في حال الرغبة بإرجاع الطلب لتعديل الأصناف أو الكميات)..."
@@ -2330,17 +2562,16 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                               setReturnReason(e.target.value);
                               setActionComment(e.target.value);
                             }}
-                            className="w-full p-3 rounded-xl bg-gray-50/80 border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white"
+                            className="w-full p-3 rounded-xl bg-white border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
                             rows={2}
                           />
                         </div>
 
-                        {/* Action Buttons for System Admin */}
                         <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
                           <button
                             type="button"
                             onClick={handleAdminApproveParts}
-                            className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md shadow-emerald-600/20 active:scale-95 transition-all flex items-center justify-center gap-2"
+                            className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
                           >
                             <Check className="w-4 h-4" />
                             <span>اعتماد الصرف (بالكميات المحددة) وحجز القطع</span>
@@ -2348,10 +2579,10 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                           <button
                             type="button"
                             onClick={handleAdminRejectParts}
-                            className="py-2.5 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold active:scale-95 transition-all flex items-center justify-center gap-2"
+                            className="py-2.5 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
                           >
                             <RotateCcw className="w-4 h-4 text-rose-600" />
-                            <span>إرجاع طلب قطع الغيار للمهندس للمراجعة</span>
+                            <span>إرجاع الطلب للمهندس</span>
                           </button>
                         </div>
                       </div>
@@ -2359,23 +2590,23 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   </div>
                 )}
 
-                {/* Action: Completion Review & Rating - Restricted to System Admin only */}
+                {/* Completion Review & Rating */}
                 {userRole === 'system_admin' && selectedTicket.status === 'completion_submitted' && (
                   <div className="space-y-3">
-                    <span className="text-xs font-bold text-[#1A1A2E] block">
+                    <span className="text-xs font-bold text-[#0F172A] block">
                       اعتماد الإنجاز وإغلاق التذكرة (يتطلب تقييماً من 0 إلى 10):
                     </span>
-                    <div className="flex items-center gap-3 bg-white/70 p-3 rounded-xl border border-white">
-                      <span className="text-xs font-semibold text-[#4A4A5A]">تقييم الجودة:</span>
+                    <div className="flex items-center gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                      <span className="text-xs font-semibold text-slate-600">تقييم الجودة:</span>
                       <input
                         type="range"
                         min="0"
                         max="10"
                         value={completionRating}
                         onChange={(e) => setCompletionRating(Number(e.target.value))}
-                        className="flex-1 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-[#4A90D9]"
+                        className="flex-1 h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-[#4A90D9]"
                       />
-                      <span className="font-extrabold font-mono text-sm px-3 py-1 bg-white rounded-lg border shadow-2xs">
+                      <span className="font-extrabold font-mono tabular-nums text-sm px-3 py-1 bg-white rounded-lg border border-slate-200">
                         {completionRating} / 10
                       </span>
                     </div>
@@ -2386,18 +2617,20 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                         placeholder="في حال الإرجاع: اكتب سبب الإرجاع الإلزامي..."
                         value={returnReason}
                         onChange={(e) => setReturnReason(e.target.value)}
-                        className="w-full px-3 py-2.5 rounded-xl bg-white border border-gray-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
+                        className="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
                       />
                       <div className="flex flex-col sm:flex-row gap-2">
                         <button
+                          type="button"
                           onClick={() => handleTransition('approve_completion')}
-                          className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 active:scale-95 transition-all shadow-xs"
+                          className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition-colors cursor-pointer"
                         >
                           اعتماد الإنجاز وإغلاق البلاغ
                         </button>
                         <button
+                          type="button"
                           onClick={() => handleTransition('return_for_revision')}
-                          className="flex-1 py-2.5 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 active:scale-95 transition-all shadow-xs"
+                          className="flex-1 py-2.5 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 transition-colors cursor-pointer"
                         >
                           إعادة للمراجعة
                         </button>
@@ -2406,17 +2639,18 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   </div>
                 )}
 
-                {/* Action: Resubmit if returned (strictly assigned engineer only) */}
-                {selectedTicket.status === 'returned_for_revision' && (
-                  isAssignedTechnician ? (
+                {/* Resubmit if returned */}
+                {selectedTicket.status === 'returned_for_revision' &&
+                  (isAssignedTechnician ? (
                     <button
+                      type="button"
                       onClick={() => handleTransition('resubmit')}
-                      className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#4A90D9] text-white text-xs font-bold active:scale-95 transition-all shadow-xs cursor-pointer"
+                      className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#4A90D9] text-white text-xs font-bold hover:bg-[#3A7BC8] transition-colors cursor-pointer"
                     >
                       استئناف العمل ومعالجة الملاحظات
                     </button>
                   ) : (
-                    <div className="p-3 rounded-2xl bg-amber-50/80 border border-amber-200 text-xs flex items-center gap-2 text-amber-900">
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs flex items-center gap-2 text-amber-900">
                       <Lock className="w-4 h-4 text-amber-600 shrink-0" />
                       <span>
                         {isTeamMemberReadOnly
@@ -2424,21 +2658,20 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                           : 'بانتظار قيام المهندس المعين باستئناف العمل ومعالجة الملاحظات (تغيير الحالة إلى قيد التنفيذ مقتصر على المهندس فقط).'}
                       </span>
                     </div>
-                  )
-                )}
+                  ))}
 
-                {/* Manager Direct Cancel Action (Exclusive to System Admin at any active stage) */}
+                {/* Manager Direct Cancel */}
                 {userRole === 'system_admin' &&
                   selectedTicket.status !== 'completed' &&
                   selectedTicket.status !== 'cancelled' && (
-                    <div className="pt-2 border-t border-rose-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-2xl bg-rose-50/80 border border-rose-200">
+                    <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-rose-50/70 border border-rose-200">
                       <div className="text-xs">
                         <span className="font-extrabold text-rose-950 flex items-center gap-1.5">
                           <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                          صلاحية مدير النظام: إلغاء العملية مباشرة
+                          <span>صلاحية مدير النظام: إلغاء العملية مباشرة</span>
                         </span>
                         <p className="text-[11px] text-rose-800 mt-0.5">
-                          يمكن لمدير النظام إلغاء هذه العملية مباشرة في أي وقت وتحرير قطع الغيار المحجوزة تلقائياً.
+                          يوقف العملية فوراً ويحرر قطع الغيار المحجوزة تلقائياً.
                         </p>
                       </div>
                       <button
@@ -2452,7 +2685,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                             },
                           });
                         }}
-                        className="shrink-0 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold active:scale-95 transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="shrink-0 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <XCircle className="w-4 h-4" />
                         <span>إلغاء العملية مباشرة</span>
@@ -2461,30 +2694,33 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   )}
               </div>
 
-              {/* Ticket Status History Timeline (Audit Trail) - Restricted to System Admin only */}
+              {/* Ticket Status History Timeline (System Admin) */}
               {userRole === 'system_admin' && (
-                <div className="space-y-2">
-                  <h4 className="text-xs font-bold text-[#1A1A2E] flex items-center gap-1.5">
-                    <History className="w-4 h-4 text-[#8E8E93]" />
+                <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5">
+                  <h4 className="text-xs font-extrabold text-[#0F172A] flex items-center gap-1.5">
+                    <History className="w-4 h-4 text-slate-500" />
                     <span>سجل تتبع الحالات والعمليات</span>
                   </h4>
-                  <div className="max-h-36 overflow-y-auto space-y-1.5 p-2 rounded-2xl bg-white/50 border border-white/60">
+                  <div className="max-h-40 overflow-y-auto divide-y divide-slate-100">
                     {ticketHistory.map((h) => (
                       <div
                         key={h.id}
-                        className="text-[11px] p-2.5 rounded-xl bg-white/90 border border-gray-100 flex items-start sm:items-center justify-between gap-2"
+                        className="text-[11px] py-2 flex items-start sm:items-center justify-between gap-2"
                       >
                         <div>
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-extrabold text-[#1A1A2E]">{h.action}</span>
-                            <span className="text-[#8E8E93] text-[10px]">
+                            <span className="font-bold text-[#0F172A]">{h.action}</span>
+                            <span className="text-slate-500 text-[10px]">
                               ({h.from_status || 'البداية'} → {h.to_status})
                             </span>
                           </div>
-                          {h.comment && <p className="text-gray-600 mt-0.5 text-[10px]">{h.comment}</p>}
+                          {h.comment && <p className="text-slate-600 mt-0.5 text-[10px]">{h.comment}</p>}
                         </div>
-                        <span className="font-mono text-[#8E8E93] text-[10px] shrink-0">
-                          {new Date(h.created_at).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })}
+                        <span className="font-mono tabular-nums text-slate-400 text-[10px] shrink-0">
+                          {new Date(h.created_at).toLocaleTimeString('ar-SA', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
                         </span>
                       </div>
                     ))}
@@ -2494,11 +2730,11 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
             </div>
 
             {/* Modal Footer */}
-            <div className="shrink-0 px-4 py-3 sm:px-6 sm:py-3.5 border-t border-gray-100/90 bg-white/90 flex items-center justify-end">
+            <div className="shrink-0 px-4 py-3 sm:px-6 sm:py-3.5 border-t border-slate-200 bg-white flex items-center justify-end">
               <button
                 type="button"
                 onClick={() => setSelectedTicket(null)}
-                className="w-full sm:w-auto px-5 py-2 rounded-xl glass-button-t4 text-xs font-bold hover:bg-gray-100 transition-all"
+                className="w-full sm:w-auto px-5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 transition-colors cursor-pointer"
               >
                 إغلاق
               </button>
@@ -2508,65 +2744,59 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* 2. EDIT TICKET MODAL (Adaptive Mobile-First Dialog)                        */}
+      {/* 2. EDIT TICKET MODAL                                                      */}
       {/* ========================================================================= */}
       {editingTicket && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden">
           <form
             onSubmit={handleUpdateTicket}
-            className="glass-card-t1 rounded-t-3xl sm:rounded-3xl max-w-lg w-full max-h-[92vh] sm:max-h-[88vh] flex flex-col border border-white/80 shadow-2xl overflow-hidden bg-white/95 sm:bg-white/90 backdrop-blur-xl animate-in slide-in-from-bottom-4 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200"
+            className="rounded-t-3xl sm:rounded-2xl max-w-lg w-full max-h-[92vh] sm:max-h-[88vh] flex flex-col border border-slate-200 shadow-2xl overflow-hidden bg-white"
           >
-            {/* Header */}
-            <div className="shrink-0 px-4 py-3 sm:px-6 sm:py-4 border-b border-gray-100/90 bg-white/90 flex items-center justify-between">
+            <div className="shrink-0 px-4 py-3.5 sm:px-6 sm:py-4 border-b border-slate-200 bg-white flex items-center justify-between">
               <div>
-                <span className="font-mono text-xs font-extrabold text-[#4A90D9] block">
+                <span className="font-mono tabular-nums text-xs font-extrabold text-[#4A90D9] block">
                   {editingTicket.ticket_number}
                 </span>
-                <h3 className="text-base sm:text-lg font-black text-[#1A1A2E]">تعديل بيانات البلاغ</h3>
+                <h3 className="text-base sm:text-lg font-extrabold text-[#0F172A]">تعديل بيانات البلاغ</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setEditingTicket(null)}
-                className="p-1.5 rounded-xl hover:bg-gray-100 text-gray-500 active:scale-95 transition-all"
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Scrollable Form Body */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3.5 text-xs">
               <div>
-                <label className="text-xs font-bold text-[#1A1A2E] block mb-1">
-                  موضوع العطل / البلاغ *
-                </label>
+                <label className="text-xs font-bold text-[#0F172A] block mb-1">موضوع العطل / البلاغ *</label>
                 <input
                   type="text"
                   required
                   value={editSubject}
                   onChange={(e) => setEditSubject(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-gray-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:bg-white focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="text-xs font-bold text-[#1A1A2E] block mb-1">
-                  تفاصيل وملاحظات العطل
-                </label>
+                <label className="text-xs font-bold text-[#0F172A] block mb-1">تفاصيل وملاحظات العطل</label>
                 <textarea
                   rows={3}
                   value={editDescription}
                   onChange={(e) => setEditDescription(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-gray-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:bg-white focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">درجة الأولوية</label>
+                  <label className="text-xs font-bold text-[#0F172A] block mb-1">درجة الأولوية</label>
                   <select
                     value={editPriority}
                     onChange={(e) => setEditPriority(e.target.value as TicketPriority)}
-                    className="w-full px-3 py-2.5 rounded-xl bg-white border border-gray-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
+                    className="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
                   >
                     <option value="low">منخفضة</option>
                     <option value="medium">متوسطة</option>
@@ -2576,11 +2806,11 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">التصنيف</label>
+                  <label className="text-xs font-bold text-[#0F172A] block mb-1">التصنيف</label>
                   <select
                     value={editCategory}
                     onChange={(e) => setEditCategory(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl bg-white border border-gray-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
+                    className="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
                   >
                     <option value="أجهزة وطرفيات">أجهزة وطرفيات</option>
                     <option value="شبكات واتصالات">شبكات واتصالات</option>
@@ -2592,11 +2822,11 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">الأصل التقني المرتبط</label>
+                  <label className="text-xs font-bold text-[#0F172A] block mb-1">الأصل التقني المرتبط</label>
                   <select
                     value={editAssetId}
                     onChange={(e) => setEditAssetId(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl bg-white border border-gray-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
+                    className="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
                   >
                     <option value="">-- بدون أصل --</option>
                     {assets.map((a) => (
@@ -2608,10 +2838,10 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1 flex items-center justify-between">
+                  <label className="text-xs font-bold text-[#0F172A] block mb-1 flex items-center justify-between">
                     <span>تعيين مهندس الصيانة</span>
                     {editTechnicianId && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-600 text-white">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-600 text-white">
                         قائد الفريق
                       </span>
                     )}
@@ -2623,7 +2853,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                         placeholder="بحث في قائمة المهندسين والفنيين..."
                         value={editTechSearch}
                         onChange={(e) => setEditTechSearch(e.target.value)}
-                        className="w-full px-3 py-1.5 rounded-lg bg-gray-50 border border-gray-200 text-xs"
+                        className="w-full px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs"
                       />
                     )}
                     <select
@@ -2638,10 +2868,10 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                           setEditTechnicianIds((prev) => [val, ...prev.filter((id) => id && id !== val)]);
                         }
                       }}
-                      className={`w-full px-3 py-2 rounded-xl text-xs font-semibold focus:outline-none transition-all ${
+                      className={`w-full px-3 py-2 rounded-xl text-xs font-semibold focus:outline-none transition-colors ${
                         editTechnicianId
                           ? 'bg-blue-50 border-2 border-blue-500 text-blue-950 focus:ring-2 focus:ring-blue-500'
-                          : 'bg-white border border-gray-200 focus:ring-2 focus:ring-[#4A90D9]'
+                          : 'bg-white border border-slate-200 focus:ring-2 focus:ring-[#4A90D9]'
                       }`}
                     >
                       <option value="">-- غير معين (شاغر / إلغاء التعيين) --</option>
@@ -2652,7 +2882,8 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                           }
                           return (
                             emp.full_name.toLowerCase().includes(editTechSearch.toLowerCase()) ||
-                            (emp.position?.name && emp.position.name.toLowerCase().includes(editTechSearch.toLowerCase()))
+                            (emp.position?.name &&
+                              emp.position.name.toLowerCase().includes(editTechSearch.toLowerCase()))
                           );
                         })
                         .map((emp) => (
@@ -2662,7 +2893,6 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                         ))}
                     </select>
 
-                    {/* Exclusive to System Admin: Optional multi-engineer team members */}
                     {userRole === 'system_admin' && !editingTicket.assigned_technician_id && editTechnicianId && (
                       <div className="space-y-1.5 pt-1">
                         <button
@@ -2674,13 +2904,15 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                           <span>
                             {showEditTeamMembers
                               ? 'إخفاء اختيار أعضاء الفريق الإضافيين'
-                              : `إضافة أعضاء فريق مع القائد (اختياري${editTechnicianIds.length > 1 ? ` - ${editTechnicianIds.length - 1} محدد` : ''})`}
+                              : `إضافة أعضاء فريق مع القائد (اختياري${
+                                  editTechnicianIds.length > 1 ? ` - ${editTechnicianIds.length - 1} محدد` : ''
+                                })`}
                           </span>
                         </button>
 
                         {showEditTeamMembers && (
-                          <div className="p-2.5 rounded-xl bg-gray-50 border border-gray-200 space-y-1.5 max-h-36 overflow-y-auto">
-                            <span className="text-[10px] text-gray-500 block">
+                          <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 max-h-36 overflow-y-auto">
+                            <span className="text-[10px] text-slate-500 block">
                               قائد الفريق باللون الأزرق (مخوّل بالتعديل)، والأعضاء الإضافيون للقراءة فقط:
                             </span>
                             <div className="flex flex-wrap gap-1.5">
@@ -2699,10 +2931,10 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                                             : [editTechnicianId, ...prev.filter((id) => id && id !== editTechnicianId), emp.id]
                                         );
                                       }}
-                                      className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                                      className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer ${
                                         isMember
-                                          ? 'bg-slate-800 text-white border-slate-900'
-                                          : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-100'
+                                          ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                                       }`}
                                     >
                                       {isMember ? `✓ ${emp.full_name}` : `+ ${emp.full_name}`}
@@ -2725,7 +2957,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                               return (
                                 <span
                                   key={id}
-                                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold ${
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
                                     idx === 0
                                       ? 'bg-blue-600 text-white'
                                       : 'bg-slate-100 text-slate-700 border border-slate-200'
@@ -2747,12 +2979,11 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
               </div>
             </div>
 
-            {/* Responsive Footer */}
-            <div className="shrink-0 p-3 sm:p-4 border-t border-gray-100/90 bg-white/90 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2">
+            <div className="shrink-0 p-3.5 sm:p-4 border-t border-slate-200 bg-white flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => setEditingTicket(null)}
-                className="w-full sm:w-auto px-4 py-2.5 rounded-xl glass-button-t4 text-xs font-semibold"
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
               >
                 إلغاء
               </button>
@@ -2764,7 +2995,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                       handleDeleteTicket(editingTicket.id);
                       setEditingTicket(null);
                     }}
-                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-bold flex items-center justify-center gap-1.5 transition-all"
+                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                     <span>حذف التذكرة</span>
@@ -2772,7 +3003,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                 )}
                 <button
                   type="submit"
-                  className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#4A90D9] text-white text-xs font-bold hover:bg-[#3b7dc1] shadow-md shadow-[#4A90D9]/20 transition-all active:scale-95"
+                  className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#4A90D9] text-white text-xs font-bold hover:bg-[#3A7BC8] transition-colors cursor-pointer"
                 >
                   حفظ التعديلات
                 </button>
@@ -2783,29 +3014,29 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* 3. CREATE NEW TICKET MODAL (Adaptive Mobile-First Dialog)                  */}
+      {/* 3. CREATE NEW TICKET MODAL                                                */}
       {/* ========================================================================= */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden">
           <form
             onSubmit={handleCreateTicket}
-            className="glass-card-t1 rounded-t-3xl sm:rounded-3xl max-w-xl sm:max-w-2xl w-full max-h-[92vh] sm:max-h-[90vh] flex flex-col border border-white/80 shadow-2xl overflow-hidden bg-white/95 sm:bg-white/90 backdrop-blur-xl animate-in slide-in-from-bottom-4 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200"
+            className="rounded-t-3xl sm:rounded-2xl max-w-xl sm:max-w-2xl w-full max-h-[92vh] sm:max-h-[90vh] flex flex-col border border-slate-200 shadow-2xl overflow-hidden bg-white"
           >
-            <div className="shrink-0 px-4 py-3 sm:px-6 sm:py-4 border-b border-gray-100/90 bg-white/90 flex items-center justify-between">
+            <div className="shrink-0 px-4 py-3.5 sm:px-6 sm:py-4 border-b border-slate-200 bg-white flex items-center justify-between">
               <div className="flex items-baseline gap-2 flex-wrap">
-                <h3 className="text-base sm:text-lg font-black text-[#1A1A2E]">فتح بلاغ صيانة جديد</h3>
+                <h3 className="text-base sm:text-lg font-extrabold text-[#0F172A]">فتح بلاغ صيانة جديد</h3>
                 <span className="text-xs sm:text-sm font-bold text-[#4A90D9]">[تذكرة صيانة]</span>
               </div>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="p-1.5 rounded-xl hover:bg-gray-100 text-gray-500 active:scale-95 transition-all cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3.5 text-xs">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 text-xs">
               {createError && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
@@ -2814,15 +3045,13 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
               )}
 
               {/* Requester / Owner & Actual Submitter Fields */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-2xl bg-blue-50/50 border border-blue-100">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                 <div>
-                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">
-                    اسم صاحب البلاغ *
-                  </label>
-                  {(userRole === 'system_admin' || userRole === 'network_engineer' || userRole === 'support_engineer') ? (
-                    <div className="space-y-1">
+                  <label className="text-xs font-bold text-[#0F172A] block mb-1">اسم صاحب البلاغ *</label>
+                  {userRole === 'system_admin' || userRole === 'network_engineer' || userRole === 'support_engineer' ? (
+                    <div className="space-y-1.5">
                       <div className="relative">
-                        <Search className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-2.5" />
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5" />
                         <input
                           type="text"
                           placeholder="بحث عن موظف بالاسم أو الرقم..."
@@ -2840,7 +3069,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                               setNewAssetId('');
                             }
                           }}
-                          className="w-full pr-8 pl-2.5 py-1.5 rounded-xl bg-white border border-gray-200 text-xs focus:ring-1 focus:ring-[#4A90D9] focus:outline-none"
+                          className="w-full pr-8 pl-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs focus:ring-1 focus:ring-[#4A90D9] focus:outline-none"
                         />
                       </div>
                       <select
@@ -2849,12 +3078,13 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                           setTicketOwnerId(e.target.value);
                           setNewAssetId('');
                         }}
-                        className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold text-[#1A1A2E] focus:ring-2 focus:ring-[#4A90D9] focus:outline-none cursor-pointer"
+                        className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-bold text-[#0F172A] focus:ring-2 focus:ring-[#4A90D9] focus:outline-none cursor-pointer"
                       >
                         {employees
-                          .filter((emp) =>
-                            emp.full_name.toLowerCase().includes(ownerSearchQuery.toLowerCase()) ||
-                            emp.employee_code.toLowerCase().includes(ownerSearchQuery.toLowerCase())
+                          .filter(
+                            (emp) =>
+                              emp.full_name.toLowerCase().includes(ownerSearchQuery.toLowerCase()) ||
+                              emp.employee_code.toLowerCase().includes(ownerSearchQuery.toLowerCase())
                           )
                           .map((emp) => {
                             const unit = orgUnits.find((u) => u.id === emp.organizational_unit_id);
@@ -2871,63 +3101,57 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                       <select
                         value={selectedOwner?.id || ticketOwnerId}
                         disabled
-                        className="w-full px-3 py-2.5 rounded-xl bg-gray-100/90 border border-gray-200 text-xs font-bold text-[#1A1A2E] cursor-not-allowed"
+                        className="w-full px-3 py-2.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-bold text-[#0F172A] cursor-not-allowed"
                       >
                         <option value={currentUserEmployee?.id || myEmpId}>
-                          {actualReporterDisplayName} ({orgUnits.find((u) => u.id === currentUserEmployee?.organizational_unit_id)?.name || 'مختص'})
+                          {actualReporterDisplayName} (
+                          {orgUnits.find((u) => u.id === currentUserEmployee?.organizational_unit_id)?.name || 'مختص'})
                         </option>
                       </select>
-                      <span className="text-[10px] text-gray-400 mt-0.5 block">يظهر اسمك تلقائياً كصاحب البلاغ</span>
+                      <span className="text-[10px] text-slate-500 mt-1 block">يظهر اسمك تلقائياً كصاحب البلاغ</span>
                     </div>
                   )}
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-[#1A1A2E] block mb-1">
-                    اسم مقدم البلاغ (الفعلي)
-                  </label>
+                  <label className="text-xs font-bold text-[#0F172A] block mb-1">اسم مقدم البلاغ (الفعلي)</label>
                   <input
                     type="text"
                     readOnly
                     value={actualReporterDisplayName}
-                    className="w-full px-3 py-2.5 rounded-xl bg-gray-100/90 border border-gray-200 text-xs font-bold text-[#1A1A2E] cursor-default"
+                    className="w-full px-3 py-2.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-bold text-[#0F172A] cursor-default"
                   />
-                  <span className="text-[10px] text-blue-600 mt-0.5 block">المستخدم الفعلي القائم بتسجيل البلاغ</span>
+                  <span className="text-[10px] text-sky-700 mt-1 block">المستخدم الفعلي القائم بتسجيل البلاغ</span>
                 </div>
               </div>
 
               <div>
-                <label className="text-xs font-bold text-[#1A1A2E] block mb-1">
-                  موضوع العطل / البلاغ *
-                </label>
+                <label className="text-xs font-bold text-[#0F172A] block mb-1">موضوع العطل / البلاغ *</label>
                 <input
                   type="text"
                   required
                   placeholder="مثال: عطل في إقلاع حاسوب العمليات"
                   value={newSubject}
                   onChange={(e) => setNewSubject(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-gray-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:bg-white focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="text-xs font-bold text-[#1A1A2E] block mb-1">
-                  وصف العطل بالتفصيل
-                </label>
+                <label className="text-xs font-bold text-[#0F172A] block mb-1">وصف العطل بالتفصيل</label>
                 <textarea
                   rows={3}
                   placeholder="أدخل الأعراض والملاحظات الفنية..."
                   value={newDescription}
                   onChange={(e) => setNewDescription(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-gray-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:bg-white focus:outline-none"
                 />
               </div>
 
               {/* Priority & Category: Single-line visible color-coded button rows */}
-              <div className="space-y-2.5 p-3 rounded-2xl bg-slate-50/70 border border-gray-200/70">
-                {/* Priority single line */}
+              <div className="space-y-2.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                 <div className="flex flex-nowrap items-center gap-2 min-w-0">
-                  <span className="text-[11px] sm:text-xs font-bold text-[#1A1A2E] shrink-0 whitespace-nowrap w-20 sm:w-24">
+                  <span className="text-[11px] sm:text-xs font-bold text-[#0F172A] shrink-0 whitespace-nowrap w-20 sm:w-24">
                     درجة الأولوية
                   </span>
                   <div className="flex flex-nowrap items-center gap-1.5 flex-1 min-w-0 overflow-x-auto py-0.5">
@@ -2937,29 +3161,29 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                           value: 'low',
                           label: 'منخفضة',
                           dot: 'bg-slate-400',
-                          activeClass: 'bg-slate-600 text-white border-slate-600 shadow-sm',
-                          inactiveClass: 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100',
+                          activeClass: 'bg-slate-700 text-white border-slate-700',
+                          inactiveClass: 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100',
                         },
                         {
                           value: 'medium',
                           label: 'متوسطة',
-                          dot: 'bg-blue-500',
-                          activeClass: 'bg-blue-600 text-white border-blue-600 shadow-sm',
-                          inactiveClass: 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100',
+                          dot: 'bg-sky-600',
+                          activeClass: 'bg-sky-600 text-white border-sky-600',
+                          inactiveClass: 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100',
                         },
                         {
                           value: 'high',
                           label: 'عالية',
                           dot: 'bg-orange-500',
-                          activeClass: 'bg-orange-500 text-white border-orange-500 shadow-sm',
-                          inactiveClass: 'bg-orange-50 text-orange-700 border-orange-200 hover:bg-orange-100',
+                          activeClass: 'bg-orange-500 text-white border-orange-500',
+                          inactiveClass: 'bg-orange-50 text-orange-800 border-orange-200 hover:bg-orange-100',
                         },
                         {
                           value: 'critical',
                           label: 'حرجة',
-                          dot: 'bg-rose-500',
-                          activeClass: 'bg-rose-600 text-white border-rose-600 shadow-sm',
-                          inactiveClass: 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100',
+                          dot: 'bg-rose-600',
+                          activeClass: 'bg-rose-600 text-white border-rose-600',
+                          inactiveClass: 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100',
                         },
                       ] as const
                     ).map((opt) => {
@@ -2969,7 +3193,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                           key={opt.value}
                           type="button"
                           onClick={() => setNewPriority(opt.value)}
-                          className={`shrink-0 sm:flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all cursor-pointer active:scale-95 ${
+                          className={`shrink-0 sm:flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] sm:text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                             isActive ? opt.activeClass : opt.inactiveClass
                           }`}
                         >
@@ -2981,9 +3205,8 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   </div>
                 </div>
 
-                {/* Category single line */}
                 <div className="flex flex-nowrap items-center gap-2 min-w-0">
-                  <span className="text-[11px] sm:text-xs font-bold text-[#1A1A2E] shrink-0 whitespace-nowrap w-20 sm:w-24">
+                  <span className="text-[11px] sm:text-xs font-bold text-[#0F172A] shrink-0 whitespace-nowrap w-20 sm:w-24">
                     التصنيف
                   </span>
                   <div className="flex flex-nowrap items-center gap-1.5 flex-1 min-w-0 overflow-x-auto py-0.5">
@@ -2992,26 +3215,26 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                         {
                           value: 'أجهزة وطرفيات',
                           icon: Monitor,
-                          activeClass: 'bg-blue-600 text-white border-blue-600 shadow-sm',
-                          inactiveClass: 'bg-blue-50 text-blue-800 border-blue-200/80 hover:bg-blue-100',
+                          activeClass: 'bg-sky-600 text-white border-sky-600',
+                          inactiveClass: 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100',
                         },
                         {
                           value: 'شبكات واتصالات',
                           icon: Wifi,
-                          activeClass: 'bg-cyan-600 text-white border-cyan-600 shadow-sm',
-                          inactiveClass: 'bg-cyan-50 text-cyan-800 border-cyan-200/80 hover:bg-cyan-100',
+                          activeClass: 'bg-cyan-600 text-white border-cyan-600',
+                          inactiveClass: 'bg-cyan-50 text-cyan-800 border-cyan-200 hover:bg-cyan-100',
                         },
                         {
                           value: 'أنظمة وبرمجيات',
                           icon: Laptop,
-                          activeClass: 'bg-purple-600 text-white border-purple-600 shadow-sm',
-                          inactiveClass: 'bg-purple-50 text-purple-800 border-purple-200/80 hover:bg-purple-100',
+                          activeClass: 'bg-violet-600 text-white border-violet-600',
+                          inactiveClass: 'bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100',
                         },
                         {
                           value: 'طابعات ومستلزمات',
                           icon: Printer,
-                          activeClass: 'bg-amber-500 text-white border-amber-500 shadow-sm',
-                          inactiveClass: 'bg-amber-50 text-amber-800 border-amber-200/80 hover:bg-amber-100',
+                          activeClass: 'bg-amber-600 text-white border-amber-600',
+                          inactiveClass: 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100',
                         },
                       ] as const
                     ).map((opt) => {
@@ -3022,7 +3245,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                           key={opt.value}
                           type="button"
                           onClick={() => setNewCategory(opt.value)}
-                          className={`shrink-0 sm:flex-1 flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl border text-[10px] sm:text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer active:scale-95 ${
+                          className={`shrink-0 sm:flex-1 flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg border text-[10px] sm:text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
                             isActive ? opt.activeClass : opt.inactiveClass
                           }`}
                         >
@@ -3037,19 +3260,20 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
 
               <div>
                 <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
-                  <label className="text-xs font-bold text-[#1A1A2E]">
+                  <label className="text-xs font-bold text-[#0F172A]">
                     الجهاز المقدم الطلب لأجله (دائرة / إدارة / قسم صاحب البلاغ)
                   </label>
                   {selectedOwner && (
-                    <span className="text-[10px] font-bold text-[#4A90D9] bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-100">
-                      {ownerUnit ? `أجهزة ${ownerUnit.name}` : `أجهزة ${selectedOwner.full_name}`} ({availableAssetsForOwner.length} جهاز)
+                    <span className="text-[11px] font-bold text-[#4A90D9]">
+                      {ownerUnit ? `أجهزة ${ownerUnit.name}` : `أجهزة ${selectedOwner.full_name}`} (
+                      {availableAssetsForOwner.length} جهاز)
                     </span>
                   )}
                 </div>
                 <select
                   value={newAssetId}
                   onChange={(e) => setNewAssetId(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-gray-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
+                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs focus:ring-2 focus:ring-[#4A90D9] focus:outline-none"
                 >
                   <option value="">-- بدون ارتباط بأصل محدد --</option>
                   {availableAssetsForOwner.map((a) => {
@@ -3066,7 +3290,6 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                   })}
                 </select>
 
-                {/* Colleague device notice if colleague asset selected */}
                 {(() => {
                   const chosenAsset = assets.find((a) => a.id === newAssetId);
                   const assignedColleague = employees.find((e) => e.id === chosenAsset?.assigned_employee_id);
@@ -3077,7 +3300,8 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                         <div>
                           <span className="font-bold">جهاز ضمن وحدة صاحب البلاغ:</span>
                           <span className="block text-[11px] mt-0.5">
-                            الجهاز المختار مخصص للموظف (<strong>{assignedColleague.full_name}</strong>) في نفس دائرة/إدارة/قسم صاحب البلاغ، وسيتم تسجيل اسمك كمقدم البلاغ الفعلي ({actualReporterDisplayName}).
+                            الجهاز المختار مخصص للموظف (<strong>{assignedColleague.full_name}</strong>) في نفس
+                            دائرة/إدارة/قسم صاحب البلاغ، وسيتم تسجيل اسمك كمقدم البلاغ الفعلي ({actualReporterDisplayName}).
                           </span>
                         </div>
                       </div>
@@ -3088,17 +3312,17 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
               </div>
 
               {/* Action buttons placed at the end of the scrollable form (not pinned/fixed) in a single row */}
-              <div className="pt-3 mt-2 border-t border-gray-100/90 flex flex-row items-center gap-2.5">
+              <div className="pt-3 mt-2 border-t border-slate-200 flex flex-row items-center gap-2.5">
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-[#4A90D9] text-white text-xs font-bold hover:bg-[#3b7dc1] active:scale-95 transition-all shadow-md shadow-[#4A90D9]/20 cursor-pointer"
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-[#4A90D9] text-white text-xs font-bold hover:bg-[#3A7BC8] transition-colors cursor-pointer"
                 >
                   إنشاء البلاغ
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="px-5 py-2.5 rounded-xl glass-button-t4 text-xs font-semibold cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
                 >
                   إلغاء
                 </button>
@@ -3117,18 +3341,16 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
         highlightLines={printHighlightLines.length > 0 ? printHighlightLines : undefined}
       />
 
-      {/* FLOATING ACTION BUTTON (FAB) - للبلاغات (مرفوع لمنع التداخل) */}
-      <div className="fixed bottom-24 sm:bottom-28 left-6 sm:left-10 z-40">
+      {/* FLOATING ACTION BUTTON (FAB) - Clean Single Elevated Action */}
+      <div className="fixed bottom-24 sm:bottom-28 left-6 sm:left-10 z-40 sm:hidden">
         <button
           type="button"
           onClick={() => setShowCreateModal(true)}
-          className="flex items-center gap-2 px-4 py-3.5 rounded-full bg-gradient-to-r from-[#4A90D9] to-blue-600 text-white font-bold text-xs sm:text-sm shadow-xl shadow-[#4A90D9]/35 hover:shadow-[#4A90D9]/50 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer border border-white/40 backdrop-blur-md group"
+          className="flex items-center gap-2 px-4 py-3 rounded-full bg-[#4A90D9] hover:bg-[#3A7BC8] text-white font-bold text-xs shadow-lg shadow-[#4A90D9]/30 transition-colors duration-150 cursor-pointer border border-white/30"
           title="تقديم بلاغ صيانة جديد"
         >
-          <div className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center group-hover:rotate-90 transition-transform duration-200">
-            <Plus className="w-4 h-4 text-white" />
-          </div>
-          <span className="font-bold">تقديم بلاغ جديد</span>
+          <Plus className="w-4 h-4 text-white" />
+          <span>تقديم بلاغ جديد</span>
         </button>
       </div>
     </div>
