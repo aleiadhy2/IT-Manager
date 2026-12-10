@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Users,
   Plus,
   Search,
   KeyRound,
-  CheckCircle2,
+  AlertTriangle,
   X,
   Edit2,
   Trash2,
@@ -17,19 +17,26 @@ import {
   Phone,
   Briefcase,
   Building2,
+  CheckCircle2,
+  Laptop,
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { Employee, UserRole } from '../types';
 import { useConfirm } from '../context/ConfirmContext';
+import { useToast } from '../context/ToastContext';
 
 export const OrgEmployeesView: React.FC = () => {
   const { confirmDialog } = useConfirm();
+  const { showToast } = useToast();
   const currentUser = db.getCurrentUser();
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
+  const [unitFilter, setUnitFilter] = useState<string>('all');
+  const [showFilters, setShowFilters] = useState(false);
   const [showAddEmpModal, setShowAddEmpModal] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
   const [provisionedCodeModal, setProvisionedCodeModal] = useState<{ name: string; code: string } | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   // Tabs state in Add/Edit Employee modal: 'details' or 'permissions'
   const [empModalTab, setEmpModalTab] = useState<'details' | 'permissions'>('details');
@@ -73,11 +80,11 @@ export const OrgEmployeesView: React.FC = () => {
         }
       } catch (err: any) {
         if (err.name !== 'AbortError') {
-          alert('تعذر فتح جهات الاتصال: ' + (err.message || 'خطأ غير معروف'));
+          setModalError('تعذر فتح جهات الاتصال: ' + (err.message || 'خطأ غير معروف'));
         }
       }
     } else {
-      alert('خاصية الوصول إلى جهات الاتصال مدعومة على متصفحات الهواتف الذكية (Android/iOS). يرجى إدخال الرقم يدوياً.');
+      setModalError('خاصية الوصول إلى جهات الاتصال مدعومة على متصفحات الهواتف الذكية (Android/iOS). يرجى إدخال الرقم يدوياً.');
     }
   };
 
@@ -95,25 +102,72 @@ export const OrgEmployeesView: React.FC = () => {
   const jobPositions = db.getJobPositions();
   const assets = db.getAssets();
 
-  const filteredEmployees = employees.filter((emp) => {
+  const assetCountByEmployeeId = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const a of assets) {
+      if (a.assigned_employee_id) {
+        counts[a.assigned_employee_id] = (counts[a.assigned_employee_id] || 0) + 1;
+      }
+    }
+    return counts;
+  }, [assets]);
+
+  const activeLoginCount = useMemo(
+    () =>
+      employees.filter(
+        (emp: any) => emp.allow_app_login ?? emp.user?.allow_app_login ?? true
+      ).length,
+    [employees]
+  );
+
+  const disabledLoginCount = employees.length - activeLoginCount;
+
+  const assignedAssetsTotal = useMemo(
+    () => assets.filter((a) => Boolean(a.assigned_employee_id)).length,
+    [assets]
+  );
+
+  const openCreateEmployeeModal = () => {
+    setModalError(null);
+    setEditingEmployee(null);
+    setEmpName('');
+    setEmpPhone('');
+    setEmpCode('');
+    setEmpUnitId(orgUnits[0]?.id || '');
+    setEmpJobId(jobPositions[0]?.id || '');
+    setEmpRole('specialist_employee');
+    setCanCreateAssets(false);
+    setCanEditExistingAssets(false);
+    setAllowAppLogin(true);
+    setEmpModalTab('details');
+    setShowAddEmpModal(true);
+  };
+
+  const filteredEmployees = employees.filter((emp: any) => {
+    const q = searchQuery.trim().toLowerCase();
     const matchesSearch =
-      emp.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      emp.employee_code.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      emp.phone_number.includes(searchQuery);
+      !q ||
+      emp.full_name.toLowerCase().includes(q) ||
+      emp.employee_code.toLowerCase().includes(q) ||
+      emp.phone_number.toLowerCase().includes(q) ||
+      (emp.unit?.name || '').toLowerCase().includes(q) ||
+      (emp.position?.name || '').toLowerCase().includes(q);
     const matchesRole = roleFilter === 'all' || emp.user?.role === roleFilter;
-    return matchesSearch && matchesRole;
+    const matchesUnit = unitFilter === 'all' || emp.organizational_unit_id === unitFilter;
+    return matchesSearch && matchesRole && matchesUnit;
   });
 
   const handleSaveEmployee = (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
     if (!empName.trim()) {
       setEmpModalTab('details');
-      alert('يرجى إدخال الاسم الكامل للموظف');
+      setModalError('يرجى إدخال الاسم الكامل للموظف');
       return;
     }
     if (!empPhone.trim()) {
       setEmpModalTab('details');
-      alert('يرجى إدخال رقم جوال الموظف');
+      setModalError('يرجى إدخال رقم جوال الموظف');
       return;
     }
 
@@ -136,15 +190,16 @@ export const OrgEmployeesView: React.FC = () => {
             allow_app_login: allowAppLogin,
           }
         );
-        
+
         if (generateNewPin) {
           const newPin = db.resetEmployeePin(editingEmployee.id);
           setProvisionedCodeModal({ name: empName, code: newPin });
         }
-        
+
         setShowAddEmpModal(false);
         setEditingEmployee(null);
         setGenerateNewPin(false);
+        showToast('success', `تم تحديث بيانات الموظف "${empName.trim()}" بنجاح.`);
       } else {
         const result = db.saveEmployee(
           {
@@ -170,13 +225,15 @@ export const OrgEmployeesView: React.FC = () => {
         setCanEditExistingAssets(false);
         setAllowAppLogin(true);
         setProvisionedCodeModal({ name: result.employee.full_name, code: result.setupCode });
+        showToast('success', `تم تسجيل الموظف "${result.employee.full_name}" بنجاح.`);
       }
     } catch (err: any) {
-      alert(err.message || 'حدث خطأ أثناء حفظ بيانات الموظف');
+      setModalError(err?.message || 'حدث خطأ أثناء حفظ بيانات الموظف');
     }
   };
 
   const openEditEmployee = (emp: Employee & { user?: any }) => {
+    setModalError(null);
     setEditingEmployee(emp);
     const cleanPhone =
       !emp.phone_number ||
@@ -202,26 +259,46 @@ export const OrgEmployeesView: React.FC = () => {
     setShowAddEmpModal(true);
   };
 
-  const handleDeleteEmployee = () => {
-    if (!editingEmployee) return;
+  const requestDeleteEmployee = (targetEmp: Employee, _fromModal: boolean = false) => {
     if (currentUser?.role !== 'system_admin') {
       return;
     }
+
+    const blockReason = db.getEmployeeDeletionBlockReason(targetEmp.id);
+    if (blockReason) {
+      showToast('error', blockReason, { title: 'تعذر حذف الموظف' });
+      return;
+    }
+
     confirmDialog({
       title: 'تأكيد حذف الموظف',
-      message: `هل أنت متأكد من رغبتك في حذف الموظف "${editingEmployee.full_name}" وحسابه المرتبط؟\n(ملاحظة: عملية الحذف ناعمة Soft Delete ويمكن استرجاع البيانات لاحقاً)`,
+      message: `هل أنت متأكد من رغبتك في حذف الموظف "${targetEmp.full_name}" وحسابه المرتبط؟\n(ملاحظة: عملية الحذف ناعمة Soft Delete ويمكن استرجاع البيانات لاحقاً)`,
+      isDanger: true,
       onConfirm: () => {
         try {
-          const ok = db.deleteEmployee(editingEmployee.id);
+          const ok = db.deleteEmployee(targetEmp.id);
           if (ok) {
+            setModalError(null);
             setShowAddEmpModal(false);
             setEditingEmployee(null);
+            showToast('success', `تم حذف الموظف "${targetEmp.full_name}" بنجاح.`);
+          } else {
+            showToast('error', 'تعذر العثور على سجل الموظف المطلوب حذفه.', {
+              title: 'تعذر حذف الموظف',
+            });
           }
         } catch (err: any) {
-          console.error('Error deleting employee:', err);
+          showToast('error', err?.message || 'تعذر حذف الموظف.', {
+            title: 'تعذر حذف الموظف',
+          });
         }
       },
     });
+  };
+
+  const handleDeleteEmployee = () => {
+    if (!editingEmployee) return;
+    requestDeleteEmployee(editingEmployee, true);
   };
 
   const getRoleBadge = (role?: string) => {
@@ -239,238 +316,293 @@ export const OrgEmployeesView: React.FC = () => {
     }
   };
 
+  const getAvatarTheme = (role?: string) => {
+    switch (role) {
+      case 'system_admin':
+        return 'bg-purple-100 text-purple-800 border-purple-200';
+      case 'approval_authority':
+        return 'bg-blue-100 text-blue-800 border-blue-200';
+      case 'support_engineer':
+        return 'bg-cyan-100 text-cyan-800 border-cyan-200';
+      case 'network_engineer':
+        return 'bg-teal-100 text-teal-800 border-teal-200';
+      default:
+        return 'bg-slate-100 text-slate-800 border-slate-200';
+    }
+  };
+
+  const hasActiveFilters = Boolean(searchQuery.trim()) || roleFilter !== 'all' || unitFilter !== 'all';
+
   return (
-    <div className="space-y-6">
-      {/* Top Header */}
-      <div className="glass-card-t2 rounded-3xl p-6 sm:p-7 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border border-white/80 shadow-sm">
-        <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-100/90 text-blue-800 border border-blue-200 text-xs font-bold mb-2">
-            <Users className="w-3.5 h-3.5 text-blue-700" />
-            <span>سجل الموظفين والصلاحيات (Employees & Accounts)</span>
+    <div className="space-y-5">
+      {/* Top Header with Back Button */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 px-1">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              const appEl = document.querySelector('header');
+              // Trigger navigation back to dashboard or home tab if available
+              const dashboardTabBtn = document.querySelector('[data-tab="dashboard"]') || document.querySelector('aside button');
+              if (dashboardTabBtn) {
+                (dashboardTabBtn as HTMLButtonElement).click();
+              }
+            }}
+            className="p-2.5 rounded-2xl bg-white hover:bg-slate-50 text-[#1A1A2E] border border-slate-200/90 shadow-xs transition-colors cursor-pointer flex items-center justify-center"
+            title="العودة للرئيسية"
+            aria-label="العودة للرئيسية"
+          >
+            <svg className="w-4 h-4 rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+          <div>
+            <h2 className="text-xl sm:text-2xl font-extrabold text-[#1A1A2E] tracking-tight">
+              إدارة الموظفين والحسابات والعهد
+            </h2>
+            <p className="text-xs sm:text-sm text-[#4A4A5A] mt-0.5">
+              عرض وتعديل بيانات الموظفين والوحدات التنظيمية وصلاحيات النظام
+            </p>
           </div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-[#1A1A2E] tracking-tight">
-            إدارة الموظفين والحسابات والعهد
-          </h2>
-          <p className="text-xs sm:text-sm text-[#4A4A5A] mt-1">
-            عرض القائمة المنسقة بصفوف احترافية ونظيفة، إدارة رموز الوصول، وتتبع عهد الأصول التقنية
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {currentUser?.role === 'system_admin' && (
-            <button
-              onClick={() => {
-                confirmDialog({
-                  title: 'حذف المكررين غير المرتبطين',
-                  message: 'هل تريد البحث عن كافة سجلات الموظفين المكررة وحذفها نهائياً (Hard Delete) إن لم تكن مرتبطة بأي تذكرة صيانة؟',
-                  onConfirm: () => {
-                    db.hardDeleteUnlinkedDuplicateEmployees();
-                  },
-                });
-              }}
-              className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-all active:scale-95 cursor-pointer"
-              title="البحث عن الموظفين المكررين وحذف السجلات غير المرتبطة بتذاكر حذفاً نهائياً"
-            >
-              <Trash2 className="w-4 h-4 text-rose-600" />
-              <span>حذف المكررين غير المرتبطين بتذاكر</span>
-            </button>
-          )}
         </div>
       </div>
 
-      {/* Filter and Search Bar */}
-      <div className="glass-card-t1 rounded-2xl p-4 border border-white/80 flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="relative w-full sm:max-w-md">
-          <Search className="w-4 h-4 text-[#8E8E93] absolute right-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="البحث بالاسم، الرقم الوظيفي، أو رقم الجوال..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pr-9 pl-4 py-2 rounded-xl bg-white/70 border border-white/60 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#4A90D9]"
-          />
-        </div>
-
-        <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
-          <div className="flex items-center gap-2 text-xs">
-            <span className="font-bold text-[#8E8E93]">الدور:</span>
-            <select
-              value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-xl bg-white border border-gray-200 text-xs font-bold text-[#1A1A2E] cursor-pointer"
-            >
-              <option value="all">كافة الأدوار</option>
-              <option value="system_admin">مدير النظام</option>
-              <option value="approval_authority">سلطة الاعتماد</option>
-              <option value="support_engineer">مهندس دعم</option>
-              <option value="network_engineer">مهندس شبكات</option>
-              <option value="specialist_employee">أخصائي موظف</option>
-            </select>
+      {/* Filter & Search Toolbar */}
+      <div className="bg-white/95 rounded-2xl p-3.5 sm:p-4 border border-slate-200/90 shadow-sm space-y-3">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-[#475569] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="البحث بالاسم، الرقم الوظيفي، الإدارة، أو المسمى..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="البحث عن موظف"
+              className="w-full pr-10 pl-9 py-2.5 rounded-xl bg-slate-50/70 border border-slate-200 text-xs sm:text-sm text-[#0F172A] placeholder:text-[#475569]/70 focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#4A90D9]/30 focus:border-[#4A90D9] transition-colors"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="p-1 rounded-lg text-slate-500 hover:text-[#0F172A] hover:bg-slate-200/60 absolute left-2.5 top-1/2 -translate-y-1/2 cursor-pointer"
+                aria-label="مسح البحث"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          <span className="bg-white px-3 py-1.5 rounded-xl border border-gray-100 font-bold text-xs text-[#1A1A2E] shadow-xs">
-            العدد: {filteredEmployees.length}
-          </span>
-        </div>
-      </div>
-
-      {/* REFINED PROFESSIONAL LIST VIEW (جدول عارض القوائم المحترف بارتفاع صفوف مثالي وبيانات مركزة) */}
-      <div className="glass-card-t1 rounded-3xl border border-white/80 overflow-hidden shadow-sm">
-        <div className="overflow-x-auto">
-          <table className="w-full text-right border-collapse">
-            <thead>
-              <tr className="bg-white/80 border-b border-gray-100 text-[11px] font-extrabold text-[#8E8E93] uppercase tracking-wider">
-                <th className="py-2.5 px-4 w-[32%]">الموظف والرقم الوظيفي</th>
-                <th className="py-2.5 px-4">المسمى والوحدة التنظيمية</th>
-                <th className="py-2.5 px-4">الصلاحية وتصريح الدخول</th>
-                <th className="py-2.5 px-4 text-center w-[180px]">الإجراءات</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100/80 text-xs">
-              {filteredEmployees.map((emp: any) => {
-                const user = emp.user;
-                const isLoginAllowed = emp.allow_app_login ?? user?.allow_app_login ?? true;
-
-                return (
-                  <tr
-                    key={emp.id}
-                    className="hover:bg-blue-50/40 transition-colors group"
-                  >
-                    {/* Employee & Code */}
-                    <td className="py-2.5 px-4">
-                      <div
-                        onClick={() => {
-                          setViewingEmployee(emp);
-                          setIsDetailsOtpRevealed(false);
-                        }}
-                        className="flex items-center gap-3 cursor-pointer group-hover:opacity-95"
-                        title="انقر لعرض تفاصيل الموظف"
-                      >
-                        <div className="w-7 h-7 rounded-xl bg-gradient-to-tr from-[#4A90D9] to-blue-600 text-white flex items-center justify-center font-bold text-xs shadow-xs shrink-0">
-                          {emp.full_name.charAt(0)}
-                        </div>
-                        <div>
-                          <span className="font-bold text-[#1A1A2E] block text-xs sm:text-sm hover:text-[#4A90D9] transition-colors">{emp.full_name}</span>
-                          <span className="font-mono text-[10px] text-[#4A90D9] bg-blue-50 px-1.5 py-0.2 rounded font-bold">
-                            {emp.employee_code}
-                          </span>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Position & Unit */}
-                    <td className="py-2.5 px-4 font-semibold text-[#4A4A5A]">
-                      <div className="flex flex-col gap-0.5">
-                        <span className="font-bold text-[#1A1A2E]">{emp.position?.name || 'غير محدد'}</span>
-                        <span className="text-[10px] text-[#8E8E93]">{emp.unit?.name || 'بدون وحدة'}</span>
-                      </div>
-                    </td>
-
-                    {/* Role Badge, Extra Asset Permissions & App Login Permission */}
-                    <td className="py-2.5 px-4">
-                      <div className="flex flex-col gap-1 items-start">
-                        {getRoleBadge(emp.user?.role)}
-                        {emp.user?.can_create_assets && (
-                          <span className="inline-flex items-center gap-1 text-[9px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
-                            + إضافة أصول
-                          </span>
-                        )}
-                        {emp.user?.can_edit_existing_assets && (
-                          <span className="inline-flex items-center gap-1 text-[9px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded">
-                            تعديل أصول
-                          </span>
-                        )}
-                        {/* Status badge for Allow App Login */}
-                        {!isLoginAllowed ? (
-                          <span className="inline-flex items-center gap-1 text-[9px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">
-                            الدخول للتطبيق: معطل ✕
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[9px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
-                            الدخول للتطبيق: مسموح ✓
-                          </span>
-                        )}
-                      </div>
-                    </td>
-
-                    {/* Actions: Details button, Edit button, Delete */}
-                    <td className="py-2.5 px-4 text-center">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <button
-                          onClick={() => {
-                            setViewingEmployee(emp);
-                            setIsDetailsOtpRevealed(false);
-                          }}
-                          title="عرض تفاصيل الموظف"
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-[#4A90D9] text-[#4A90D9] hover:text-white border border-blue-200/80 text-xs font-bold transition-all duration-150 active:scale-95 cursor-pointer shadow-xs"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>التفاصيل</span>
-                        </button>
-                        <button
-                          onClick={() => openEditEmployee(emp)}
-                          title="تعديل بيانات وصلاحيات الموظف"
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-[#4A90D9] text-[#1A1A2E] hover:text-white border border-gray-200/90 hover:border-[#4A90D9] text-xs font-bold shadow-md shadow-gray-200/80 hover:shadow-[#4A90D9]/25 transition-all duration-150 active:scale-95 cursor-pointer"
-                        >
-                          <Edit2 className="w-3.5 h-3.5 text-[#4A90D9] group-hover:text-white transition-colors" />
-                          <span>تعديل</span>
-                        </button>
-                        {currentUser?.role === 'system_admin' && (
-                          <button
-                            onClick={() => {
-                              confirmDialog({
-                                title: 'تأكيد حذف الموظف',
-                                message: `هل أنت متأكد من رغبتك في حذف الموظف "${emp.full_name}" وحسابه المرتبط؟\n(ملاحظة: عملية الحذف ناعمة Soft Delete ويمكن استرجاع البيانات لاحقاً)`,
-                                onConfirm: () => {
-                                  try {
-                                    db.deleteEmployee(emp.id);
-                                  } catch (err: any) {
-                                    console.error('Error deleting employee:', err);
-                                  }
-                                },
-                              });
-                            }}
-                            title="حذف الموظف"
-                            className="p-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-500 border border-gray-200 hover:border-rose-200 shadow-sm transition-all active:scale-95 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <button
+            type="button"
+            onClick={() => setShowFilters(!showFilters)}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer shrink-0 ${
+              showFilters || hasActiveFilters
+                ? 'bg-[#4A90D9] text-white border-[#4A90D9] shadow-sm'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <span>فلترة النتائج</span>
+            {hasActiveFilters && (
+              <span className="w-2 h-2 rounded-full bg-amber-400" />
+            )}
+          </button>
         </div>
 
-        {filteredEmployees.length === 0 && (
-          <div className="p-12 text-center space-y-3">
-            <Users className="w-12 h-12 text-[#8E8E93] mx-auto opacity-50" />
-            <h3 className="text-base font-bold text-[#1A1A2E]">لا يوجد موظفون مطابكون للبحث</h3>
-            <p className="text-xs text-[#4A4A5A]">جرب تغيير كلمة البحث أو إضافة موظف جديد.</p>
+        {/* Collapsible Filters Panel */}
+        {showFilters && (
+          <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-3 animate-in fade-in duration-150">
+            <div className="flex items-center gap-2">
+              <label htmlFor="emp-role-filter" className="text-xs font-bold text-[#475569] whitespace-nowrap">
+                الدور:
+              </label>
+              <select
+                id="emp-role-filter"
+                value={roleFilter}
+                onChange={(e) => setRoleFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-[#0F172A] cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#4A90D9]/30 focus:border-[#4A90D9]"
+              >
+                <option value="all">كافة الأدوار</option>
+                <option value="system_admin">مدير النظام</option>
+                <option value="approval_authority">سلطة الاعتماد</option>
+                <option value="support_engineer">مهندس دعم</option>
+                <option value="network_engineer">مهندس شبكات</option>
+                <option value="specialist_employee">أخصائي موظف</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor="emp-unit-filter" className="text-xs font-bold text-[#475569] whitespace-nowrap">
+                الوحدة:
+              </label>
+              <select
+                id="emp-unit-filter"
+                value={unitFilter}
+                onChange={(e) => setUnitFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-[#0F172A] cursor-pointer max-w-[210px] focus:outline-none focus:ring-2 focus:ring-[#4A90D9]/30 focus:border-[#4A90D9]"
+              >
+                <option value="all">كافة الوحدات</option>
+                {orgUnits.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setRoleFilter('all');
+                  setUnitFilter('all');
+                }}
+                className="px-3 py-2 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                إعادة ضبط الفلاتر
+              </button>
+            )}
+
+            <span className="text-xs font-semibold text-[#475569] mr-auto whitespace-nowrap">
+              النتائج المطابقة:{' '}
+              <strong className="font-mono tabular-nums text-[#0F172A]">{filteredEmployees.length}</strong>
+            </span>
           </div>
         )}
       </div>
 
-      {/* FLOATING ACTION BUTTON (FAB) - أسفل الصفحة (مرفوع لمنع التداخل) */}
+      {/* EMPLOYEE CARDS GRID */}
+      {filteredEmployees.length > 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
+          {filteredEmployees.map((emp: any) => {
+            const user = emp.user;
+            const isLoginAllowed = emp.allow_app_login ?? user?.allow_app_login ?? true;
+            const assignedCount = assetCountByEmployeeId[emp.id] || 0;
+            const hasAssetCreate = Boolean(user?.can_create_assets);
+            const hasAssetEdit = Boolean(user?.can_edit_existing_assets);
+
+            return (
+              <article
+                key={emp.id}
+                className="bg-gradient-to-l from-slate-100/90 to-white rounded-3xl border border-slate-200/90 shadow-lg hover:shadow-xl hover:border-[#4A90D9]/50 transition-all duration-200 flex flex-col justify-between overflow-hidden"
+              >
+                {/* Card Body */}
+                <div className="p-4 sm:p-5 flex-1 flex flex-col gap-3.5">
+                  {/* Top Identity & Position Row */}
+                  <div className="flex items-start justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setViewingEmployee(emp);
+                        setIsDetailsOtpRevealed(false);
+                      }}
+                      className="flex items-center gap-3 min-w-0 flex-1 text-right group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4A90D9]/40 rounded-xl"
+                      title="عرض تفاصيل الموظف"
+                    >
+                      <div
+                        className={`w-11 h-11 rounded-xl border flex items-center justify-center font-extrabold text-sm shrink-0 transition-colors ${getAvatarTheme(
+                          user?.role
+                        )}`}
+                      >
+                        {emp.full_name?.trim()?.charAt(0) || 'م'}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-sm sm:text-[15px] font-extrabold text-[#1A1A2E] group-hover:text-[#4A90D9] transition-colors truncate">
+                          {emp.full_name}
+                        </h3>
+                        <p className="text-xs text-[#4A4A5A] mt-0.5 truncate font-semibold">
+                          {emp.unit?.name || 'بدون إدارة أو دائرة'}
+                        </p>
+                      </div>
+                    </button>
+
+                    {emp.position?.name && (
+                      <span className="text-[11px] font-bold text-[#4A90D9] bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-100 shrink-0 truncate max-w-[140px]">
+                        {emp.position.name}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Card Footer Actions */}
+                <div className="px-4 py-2.5 border-t border-slate-100 bg-slate-50/70 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewingEmployee(emp);
+                      setIsDetailsOtpRevealed(false);
+                    }}
+                    className="flex-1 min-h-[36px] py-1.5 px-3 rounded-xl bg-white hover:bg-blue-50 text-[#0F172A] hover:text-[#4A90D9] border border-slate-200 hover:border-blue-200 text-xs font-bold transition-colors duration-150 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4A90D9]/30"
+                  >
+                    <Eye className="w-3.5 h-3.5 shrink-0" />
+                    <span>التفاصيل</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openEditEmployee(emp)}
+                    className="flex-1 min-h-[36px] py-1.5 px-3 rounded-xl bg-white hover:bg-[#4A90D9] text-[#0F172A] hover:text-white border border-slate-200 hover:border-[#4A90D9] text-xs font-bold transition-colors duration-150 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4A90D9]/30"
+                  >
+                    <Edit2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>تعديل</span>
+                  </button>
+
+                  {currentUser?.role === 'system_admin' && (
+                    <button
+                      type="button"
+                      onClick={() => requestDeleteEmployee(emp, false)}
+                      title="حذف الموظف"
+                      aria-label={`حذف ${emp.full_name}`}
+                      className="min-h-[36px] min-w-[36px] p-2 rounded-xl bg-white hover:bg-rose-50 text-rose-600 border border-slate-200 hover:border-rose-200 transition-colors duration-150 flex items-center justify-center cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="bg-white/95 rounded-2xl border border-slate-200/90 p-12 text-center space-y-3 shadow-xs">
+          <Users className="w-12 h-12 text-slate-400 mx-auto" />
+          <h3 className="text-base font-bold text-[#0F172A]">لا يوجد موظفون مطابقون للبحث</h3>
+          <p className="text-xs sm:text-sm text-[#475569]">
+            {hasActiveFilters
+              ? 'جرب تعديل كلمات البحث أو الفلاتر لعرض المزيد من الموظفين.'
+              : 'لم يتم تسجيل أي موظف في النظام بعد.'}
+          </p>
+          <div className="pt-1 flex items-center justify-center gap-2">
+            {hasActiveFilters ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setRoleFilter('all');
+                  setUnitFilter('all');
+                }}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0F172A] text-xs font-bold transition-colors cursor-pointer"
+              >
+                عرض جميع الموظفين
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={openCreateEmployeeModal}
+                className="px-4 py-2 rounded-xl bg-[#4A90D9] hover:bg-[#3b7dc1] text-white text-xs font-bold transition-colors cursor-pointer"
+              >
+                إضافة موظف جديد
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* FLOATING ACTION BUTTON (FAB) - زر عائم لإضافة موظف جديد */}
       <div className="fixed bottom-24 sm:bottom-28 left-6 sm:left-10 z-40">
         <button
-          onClick={() => {
-            setEditingEmployee(null);
-            setEmpName('');
-            setEmpPhone('');
-            setEmpCode('');
-            setEmpUnitId(orgUnits[0]?.id || '');
-            setEmpJobId(jobPositions[0]?.id || '');
-            setEmpRole('specialist_employee');
-            setCanCreateAssets(false);
-            setCanEditExistingAssets(false);
-            setAllowAppLogin(true);
-            setEmpModalTab('details');
-            setShowAddEmpModal(true);
-          }}
+          type="button"
+          onClick={openCreateEmployeeModal}
           className="flex items-center gap-2 px-4 py-3.5 rounded-full bg-gradient-to-r from-[#4A90D9] to-blue-600 text-white font-bold text-xs sm:text-sm shadow-xl shadow-[#4A90D9]/35 hover:shadow-[#4A90D9]/50 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer border border-white/40 backdrop-blur-md group"
           title="إضافة موظف جديد"
         >
@@ -505,11 +637,12 @@ export const OrgEmployeesView: React.FC = () => {
                 {provisionedCodeModal.code}
               </span>
               <button
+                type="button"
                 onClick={() => {
                   navigator.clipboard.writeText(provisionedCodeModal.code);
-                  alert('تم نسخ الرمز للحافظة');
+                  showToast('success', `تم نسخ رمز الدخول (${provisionedCodeModal.code}) إلى الحافظة.`);
                 }}
-                className="p-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 transition-colors"
+                className="p-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 transition-colors cursor-pointer"
               >
                 نسخ
               </button>
@@ -539,12 +672,35 @@ export const OrgEmployeesView: React.FC = () => {
               </h3>
               <button
                 type="button"
-                onClick={() => setShowAddEmpModal(false)}
+                onClick={() => {
+                  setModalError(null);
+                  setShowAddEmpModal(false);
+                }}
                 className="w-8 h-8 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {modalError && (
+              <div
+                role="alert"
+                className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-start justify-between gap-2"
+              >
+                <div className="flex items-start gap-2 min-w-0">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span className="leading-relaxed">{modalError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModalError(null)}
+                  className="p-0.5 rounded hover:bg-rose-100 text-rose-700 shrink-0 cursor-pointer"
+                  aria-label="إغلاق"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
 
             {/* SEGMENTED TAB SWITCHER */}
             <div className="flex border-b border-gray-200 bg-gray-50/70 p-1 rounded-2xl gap-1">

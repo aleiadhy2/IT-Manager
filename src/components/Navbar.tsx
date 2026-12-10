@@ -25,6 +25,8 @@ const TAB_TITLES: Record<string, string> = {
   assets: 'سجل الأصول الرقمية والشبكية',
   inventory: 'إدارة المخزون والتراخيص',
   org_employees: 'سجل الموظفين والحسابات',
+  official_requests: 'إدارة الطلبات الرسمية',
+  reports: 'التقارير والتحليلات',
   settings: 'إعدادات النظام والحوكمة',
   form_builder: 'باني النماذج والقوالب',
   sync_dashboard: 'مركز المزامنة السحابية',

@@ -13,10 +13,10 @@ import { AssetsView } from './components/AssetsView';
 import { InventoryView } from './components/InventoryView';
 import { OrgEmployeesView } from './components/OrgEmployeesView';
 import { OfficialRequestsView } from './components/OfficialRequestsView';
+import { ReportsView } from './components/ReportsView';
 import { SettingsView } from './components/SettingsView';
 import { SyncDashboardView } from './components/SyncDashboardView';
 import { NotificationDrawer } from './components/NotificationDrawer';
-import { BackButton } from './components/BackButton';
 import { LoginView } from './components/LoginView';
 import { SplashScreen } from './components/SplashScreen';
 import { BottomNav } from './components/BottomNav';
@@ -58,7 +58,7 @@ export default function App() {
 
   useEffect(() => {
     const roleAllowedTabs: Record<string, string[]> = {
-      system_admin: ['dashboard', 'tickets', 'assets', 'inventory', 'org_employees', 'official_requests', 'sync_dashboard', 'settings', 'form_builder'],
+      system_admin: ['dashboard', 'tickets', 'assets', 'inventory', 'org_employees', 'official_requests', 'reports', 'sync_dashboard', 'settings', 'form_builder'],
       network_engineer: ['dashboard', 'tickets', 'assets', 'sync_dashboard'],
       support_engineer: ['dashboard', 'tickets', 'assets', 'sync_dashboard'],
       specialist_employee: ['dashboard', 'tickets', 'assets'],
@@ -172,13 +172,6 @@ export default function App() {
 
         {/* Viewport Content */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 pb-28 sm:pb-32 relative">
-          {/* Back Button on all sub-screens (in document flow above page header to prevent overlapping titles) */}
-          {currentTab !== 'dashboard' && !isMobileSidebarOpen && (
-            <div className="mb-3 sm:mb-4 flex items-center justify-start">
-              <BackButton onClick={() => setCurrentTab('dashboard')} />
-            </div>
-          )}
-
           {currentTab === 'dashboard' && <DashboardView onSelectTab={setCurrentTab} />}
 
           {currentTab === 'tickets' && <TicketsView />}
@@ -190,6 +183,8 @@ export default function App() {
           {currentTab === 'org_employees' && <OrgEmployeesView />}
 
           {currentTab === 'official_requests' && <OfficialRequestsView />}
+
+          {currentTab === 'reports' && currentRole === 'system_admin' && <ReportsView />}
 
           {(currentTab === 'settings' || currentTab === 'form_builder') && (
             <SettingsView />

@@ -7,16 +7,19 @@ import {
   X,
   Layers,
   Building,
-  CheckCircle2,
+  Users,
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { OrganizationalUnit, UnitType } from '../types';
 import { useConfirm } from '../context/ConfirmContext';
+import { useToast } from '../context/ToastContext';
 
 export const OrgStructureSettings: React.FC = () => {
   const { confirmDialog } = useConfirm();
+  const { showToast } = useToast();
   const currentUser = db.getCurrentUser();
   const orgUnits = db.getOrgUnits();
+  const employees = db.getEmployees();
 
   // Modals & form state
   const [showAddModal, setShowAddModal] = useState(false);
@@ -63,8 +66,9 @@ export const OrgStructureSettings: React.FC = () => {
       setUnitNotes('');
       setUnitParentId('');
       setUnitType('department');
+      showToast('success', 'تمت إضافة الوحدة التنظيمية بنجاح.');
     } catch (err: any) {
-      alert(err.message || 'حدث خطأ أثناء إضافة الوحدة التنظيمية');
+      showToast('error', err?.message || 'حدث خطأ أثناء إضافة الوحدة التنظيمية');
     }
   };
 
@@ -89,20 +93,47 @@ export const OrgStructureSettings: React.FC = () => {
         notes: unitNotes.trim() || null,
       });
       setEditingUnit(null);
+      showToast('success', 'تم تحديث بيانات الوحدة التنظيمية بنجاح.');
     } catch (err: any) {
-      alert(err.message || 'خطأ أثناء تعديل الوحدة التنظيمية');
+      showToast('error', err?.message || 'خطأ أثناء تعديل الوحدة التنظيمية');
     }
   };
 
   const handleDeleteUnit = (id: string) => {
+    const targetUnit = orgUnits.find((u) => u.id === id);
+    const childUnitsCount = orgUnits.filter((u) => u.parent_unit_id === id).length;
+    const linkedEmployeesCount = employees.filter((e) => e.organizational_unit_id === id).length;
+
+    if (childUnitsCount > 0) {
+      showToast(
+        'error',
+        `لا يمكن حذف الوحدة "${targetUnit?.name || ''}" لأنها تحتوي على ${childUnitsCount} وحدة فرعية تابعة لها؛ يرجى نقلها أو حذفها أولاً.`,
+        { title: 'تعذر حذف الوحدة التنظيمية' }
+      );
+      return;
+    }
+
+    if (linkedEmployeesCount > 0) {
+      showToast(
+        'error',
+        `لا يمكن حذف الوحدة "${targetUnit?.name || ''}" لأنها مرتبطة بـ ${linkedEmployeesCount} موظف حالي؛ يرجى نقل الموظفين إلى وحدة أخرى أولاً.`,
+        { title: 'تعذر حذف الوحدة التنظيمية' }
+      );
+      return;
+    }
+
     confirmDialog({
       title: 'تأكيد حذف الوحدة التنظيمية',
-      message: 'هل أنت متأكد من حذف هذه الوحدة التنظيمية؟ سيتم إزالتها من سجل الهيكل.',
+      message: `هل أنت متأكد من حذف الوحدة "${targetUnit?.name || ''}"؟ سيتم إزالتها من سجل الهيكل.`,
+      isDanger: true,
       onConfirm: () => {
         try {
           db.deleteOrgUnit(id);
+          showToast('success', 'تم حذف الوحدة التنظيمية بنجاح.');
         } catch (err: any) {
-          console.error('Error deleting org unit:', err);
+          showToast('error', err?.message || 'تعذر حذف الوحدة التنظيمية.', {
+            title: 'تعذر حذف الوحدة التنظيمية',
+          });
         }
       },
     });
@@ -110,6 +141,7 @@ export const OrgStructureSettings: React.FC = () => {
 
   return (
     <div className="space-y-5">
+
       {/* Top Banner */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-2xl bg-white/70 border border-white/80">
         <div>
@@ -149,6 +181,7 @@ export const OrgStructureSettings: React.FC = () => {
         <div className="space-y-3">
           {orgUnits.map((unit) => {
             const parent = orgUnits.find((p) => p.id === unit.parent_unit_id);
+            const empCount = employees.filter((e) => e.organizational_unit_id === unit.id).length;
             return (
               <div
                 key={unit.id}
@@ -158,8 +191,12 @@ export const OrgStructureSettings: React.FC = () => {
                   <div className="flex items-center gap-2 flex-wrap">
                     <Building2 className="w-4 h-4 text-[#4A90D9]" />
                     <span className="font-bold text-sm text-[#1A1A2E]">{unit.name}</span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-100 text-blue-800">
                       {getUnitTypeLabel(unit.unit_type)}
+                    </span>
+                    <span className="text-[11px] text-slate-500 flex items-center gap-1">
+                      <Users className="w-3 h-3 text-slate-400" />
+                      <span>{empCount} موظف</span>
                     </span>
                     {parent && (
                       <span className="text-[11px] text-[#8E8E93] flex items-center gap-1">

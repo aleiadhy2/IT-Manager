@@ -187,6 +187,124 @@ const getLifecycleStepIndex = (status: string): number => {
   }
 };
 
+const getTicketProgressMeta = (
+  ticket: MaintenanceTicket & { partRequests?: any[] },
+  techCount: number
+): { percent: number; unfilledWidthClass: string; textColorClass: string; stageLabel: string } => {
+  const partReqs = ticket.partRequests || [];
+  const hasApprovedParts = partReqs.some(
+    (pr) => pr.status === 'approved' || pr.status === 'partially_approved'
+  );
+  const hasAnyActiveParts = partReqs.some((pr) => pr.status !== 'cancelled');
+  const normalizedStatus = (ticket.status || 'submitted').trim().toLowerCase();
+
+  switch (normalizedStatus) {
+    case 'cancelled':
+      return {
+        percent: 0,
+        unfilledWidthClass: 'w-full',
+        textColorClass: 'text-slate-500',
+        stageLabel: 'التذكرة ملغاة (0%)',
+      };
+    case 'completed':
+      return {
+        percent: 100,
+        unfilledWidthClass: 'w-0',
+        textColorClass: 'text-rose-700',
+        stageLabel: 'تذكرة مكتملة (100%)',
+      };
+    case 'completion_submitted':
+      return {
+        percent: 92,
+        unfilledWidthClass: 'w-[8%]',
+        textColorClass: 'text-rose-700',
+        stageLabel: 'مراجعة واعتماد الإنجاز (92%)',
+      };
+    case 'returned_for_revision':
+      return {
+        percent: 85,
+        unfilledWidthClass: 'w-[15%]',
+        textColorClass: 'text-orange-700',
+        stageLabel: 'معادة للمراجعة قبل الإغلاق (85%)',
+      };
+    case 'parts_approved':
+      return {
+        percent: 80,
+        unfilledWidthClass: 'w-[20%]',
+        textColorClass: 'text-orange-700',
+        stageLabel: 'تم اعتماد قطع الغيار (80%)',
+      };
+    case 'parts_partially_approved':
+      return {
+        percent: 75,
+        unfilledWidthClass: 'w-[25%]',
+        textColorClass: 'text-orange-700',
+        stageLabel: 'اعتماد جزئي لقطع الغيار (75%)',
+      };
+    case 'awaiting_parts_approval':
+      return {
+        percent: 65,
+        unfilledWidthClass: 'w-[35%]',
+        textColorClass: 'text-amber-700',
+        stageLabel: 'طلب قطع غيار بانتظار الاعتماد (65%)',
+      };
+    case 'parts_rejected':
+      return {
+        percent: 55,
+        unfilledWidthClass: 'w-[45%]',
+        textColorClass: 'text-amber-700',
+        stageLabel: 'طلب قطع غيار معاد للمراجعة (55%)',
+      };
+    case 'in_progress':
+      if (hasApprovedParts) {
+        return {
+          percent: 80,
+          unfilledWidthClass: 'w-[20%]',
+          textColorClass: 'text-orange-700',
+          stageLabel: 'قيد التنفيذ بعد اعتماد القطع (80%)',
+        };
+      }
+      if (hasAnyActiveParts) {
+        return {
+          percent: 65,
+          unfilledWidthClass: 'w-[35%]',
+          textColorClass: 'text-amber-700',
+          stageLabel: 'قيد التنفيذ مع طلب قطع غيار (65%)',
+        };
+      }
+      return {
+        percent: 50,
+        unfilledWidthClass: 'w-[50%]',
+        textColorClass: 'text-amber-700',
+        stageLabel: 'قيد التنفيذ والصيانة (50%)',
+      };
+    case 'submitted':
+    default:
+      if (techCount > 0) {
+        return {
+          percent: 35,
+          unfilledWidthClass: 'w-[65%]',
+          textColorClass: 'text-emerald-700',
+          stageLabel: 'تم تعيين المهندس (35%)',
+        };
+      }
+      if (hasApprovedParts) {
+        return {
+          percent: 25,
+          unfilledWidthClass: 'w-[75%]',
+          textColorClass: 'text-emerald-700',
+          stageLabel: 'تم إنشاء التذكرة واعتماد قطع مسبقة (25%)',
+        };
+      }
+      return {
+        percent: 20,
+        unfilledWidthClass: 'w-[80%]',
+        textColorClass: 'text-emerald-700',
+        stageLabel: 'بداية المسار — تم إنشاء التذكرة (20%)',
+      };
+  }
+};
+
 interface TicketsViewProps {
   onOpenNewTicketModal?: () => void;
 }
@@ -760,7 +878,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
   };
 
   return (
-    <div className="space-y-4 sm:space-y-5 pb-24 sm:pb-20 relative">
+    <div className="space-y-4 sm:space-y-5 pb-36 sm:pb-28 relative">
       {/* ===================================================================== */}
       {/* ENTERPRISE PAGE HEADER (1 Dominant Action + Clean Hierarchy)          */}
       {/* ===================================================================== */}
@@ -1257,12 +1375,13 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
             const priorityMeta = getPriorityMeta(ticket.priority);
             const statusMeta = getStatusMeta(ticket.status, userRole, ticket.completion_rating);
             const CategoryIcon = catMeta.icon;
+            const progressMeta = getTicketProgressMeta(ticket, techIds.length);
 
             return (
               <article
                 key={ticket.id}
                 onClick={() => openTicketDetails(ticket)}
-                className="group bg-white/95 hover:bg-white rounded-2xl p-4 border border-slate-200/90 hover:border-[#4A90D9]/70 hover:shadow-md transition-all duration-150 cursor-pointer flex flex-col justify-between gap-3"
+                className="group relative overflow-hidden bg-white/95 hover:bg-white rounded-2xl p-4 pb-6 border border-slate-200/90 hover:border-[#4A90D9]/70 hover:shadow-md transition-all duration-150 cursor-pointer flex flex-col justify-between gap-3"
               >
                 <div className="space-y-2.5">
                   {/* Top Metadata Line (Zero-Pill, Unboxed Clean Typography) */}
@@ -1394,6 +1513,31 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     )}
+                  </div>
+                </div>
+
+                {/* Bottom-left Small Progress Percentage aligned parallel to the bottom bar */}
+                <span
+                  aria-hidden="true"
+                  className={`absolute bottom-[6px] left-3.5 z-10 text-[10px] font-mono tabular-nums font-bold leading-none pointer-events-none select-none ${progressMeta.textColorClass}`}
+                >
+                  {progressMeta.percent}%
+                </span>
+
+                {/* Smart Bottom Inner Progress Strip (Right -> Left, Green -> Yellow -> Orange -> Red) */}
+                <div
+                  role="progressbar"
+                  aria-label="نسبة إنجاز التذكرة"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={progressMeta.percent}
+                  title={progressMeta.stageLabel}
+                  className="absolute bottom-0 inset-x-0 z-10 h-[4px] bg-slate-200/80 pointer-events-none"
+                >
+                  <div className="relative w-full h-full bg-[linear-gradient(to_left,#16a34a_0%,#eab308_35%,#f97316_70%,#dc2626_100%)]">
+                    <div
+                      className={`absolute inset-y-0 left-0 bg-slate-200/90 transition-all duration-300 ${progressMeta.unfilledWidthClass}`}
+                    />
                   </div>
                 </div>
               </article>

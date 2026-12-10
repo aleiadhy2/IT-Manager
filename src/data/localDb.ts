@@ -881,10 +881,94 @@ export class LocalDatabase {
     return newPin;
   }
 
+  public getEmployeeDeletionBlockReason(id: string): string | null {
+    const primaryEmp = this.employees.find((e) => e.id === id && !e.is_deleted);
+    if (!primaryEmp) return null;
+
+    const targetPhone = primaryEmp.phone_number?.trim();
+    const targetCode = primaryEmp.employee_code?.trim().toUpperCase();
+    const targetName = primaryEmp.full_name?.trim();
+
+    const matchedEmpIds = new Set<string>([id]);
+    this.employees.forEach((e) => {
+      if (e.is_deleted) return;
+      const isMatch =
+        e.id === id ||
+        (targetPhone && e.phone_number?.trim() === targetPhone && targetPhone !== '+966500000000') ||
+        (targetCode && e.employee_code?.trim().toUpperCase() === targetCode) ||
+        (targetName && e.full_name?.trim() === targetName);
+      if (isMatch) matchedEmpIds.add(e.id);
+    });
+
+    const matchedActorIds = new Set<string>(matchedEmpIds);
+    this.users.forEach((u) => {
+      if (matchedEmpIds.has(u.employee_id) || matchedEmpIds.has(u.id)) {
+        matchedActorIds.add(u.id);
+      }
+    });
+
+    if (
+      this.currentUser &&
+      (matchedEmpIds.has(this.currentUser.employee_id) || matchedActorIds.has(this.currentUser.id))
+    ) {
+      return `لا يمكن حذف الموظف "${primaryEmp.full_name}" لأنه الحساب المسجل دخوله حالياً للنظام.`;
+    }
+
+    const assetsCount = this.assets.filter(
+      (a) => !a.is_deleted && a.assigned_employee_id && matchedEmpIds.has(a.assigned_employee_id)
+    ).length;
+
+    const ticketsCount = this.tickets.filter(
+      (t) =>
+        !t.is_deleted &&
+        (matchedEmpIds.has(t.requester_employee_id) ||
+          (t.assigned_technician_id && matchedEmpIds.has(t.assigned_technician_id)) ||
+          (Array.isArray(t.assigned_technician_ids) &&
+            t.assigned_technician_ids.some((tid) => matchedEmpIds.has(tid))))
+    ).length;
+
+    const invoicesCount = this.supplyInvoices.filter(
+      (inv) => matchedEmpIds.has(inv.responsible_employee_id)
+    ).length;
+
+    const officialRequestsCount = this.officialRequests.filter(
+      (req) => matchedEmpIds.has(req.submitted_to_employee_id)
+    ).length;
+
+    const partRequestsCount = this.ticketPartRequests.filter(
+      (pr) =>
+        matchedActorIds.has(pr.requested_by) ||
+        (pr.reviewed_by ? matchedActorIds.has(pr.reviewed_by) : false)
+    ).length;
+
+    const transactionsCount = this.inventoryTransactions.filter(
+      (tx) => matchedActorIds.has(tx.created_by)
+    ).length;
+
+    const reasons: string[] = [];
+    if (assetsCount > 0) reasons.push(`${assetsCount} أصل في العهدة`);
+    if (ticketsCount > 0) reasons.push(`${ticketsCount} تذكرة صيانة`);
+    if (invoicesCount > 0) reasons.push(`${invoicesCount} فاتورة توريد`);
+    if (officialRequestsCount > 0) reasons.push(`${officialRequestsCount} طلب رسمي`);
+    if (partRequestsCount > 0) reasons.push(`${partRequestsCount} طلب قطع غيار`);
+    if (transactionsCount > 0) reasons.push(`${transactionsCount} حركة مخزنية`);
+
+    if (reasons.length > 0) {
+      return `لا يمكن حذف الموظف "${primaryEmp.full_name}" لأنه مرتبط بسجلات أخرى (${reasons.join('، ')}). يرجى نقل العهد أو إلغاء الارتباط بهذه السجلات أولاً.`;
+    }
+
+    return null;
+  }
+
   public deleteEmployee(id: string): boolean {
     this.assertOnline('حذف الموظف');
     const primaryEmp = this.employees.find((e) => e.id === id);
     if (!primaryEmp) return false;
+
+    const blockReason = this.getEmployeeDeletionBlockReason(id);
+    if (blockReason) {
+      throw new Error(blockReason);
+    }
 
     const targetPhone = primaryEmp.phone_number?.trim();
     const targetCode = primaryEmp.employee_code?.trim().toUpperCase();

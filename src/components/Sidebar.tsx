@@ -16,6 +16,7 @@ import {
   ChevronUp,
   CheckCircle2,
   FileText,
+  BarChart3,
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { UserRole } from '../types';
@@ -55,7 +56,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Role-based visibility and tailored section names
   const rolePermissions: Record<UserRole, { allowed: string[]; labels: Record<string, string> }> = {
     system_admin: {
-      allowed: ['dashboard', 'tickets', 'assets', 'inventory', 'org_employees', 'official_requests', 'sync_dashboard', 'settings'],
+      allowed: ['dashboard', 'tickets', 'assets', 'inventory', 'org_employees', 'official_requests', 'reports', 'sync_dashboard', 'settings'],
       labels: {
         dashboard: 'لوحة الإحصائيات الشاملة',
         tickets: 'تذاكر الصيانة',
@@ -63,6 +64,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         inventory: 'المخزون والتراخيص',
         org_employees: 'سجل الموظفين',
         official_requests: 'إدارة الطلبات الرسمية',
+        reports: 'التقارير',
         sync_dashboard: 'المزامنة السحابية',
         settings: 'الإعدادات والقوالب',
       },
@@ -116,6 +118,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'inventory', label: currentConfig.labels.inventory || 'المخزون والتراخيص', icon: Package },
     { id: 'org_employees', label: currentConfig.labels.org_employees || 'الموظفين', icon: Users },
     { id: 'official_requests', label: currentConfig.labels.official_requests || 'إدارة الطلبات الرسمية', icon: FileText, adminOnly: true },
+    { id: 'reports', label: currentConfig.labels.reports || 'التقارير', icon: BarChart3, adminOnly: true },
     { id: 'sync_dashboard', label: currentConfig.labels.sync_dashboard || 'المزامنة السحابية', icon: Database, badge: syncPendingCount },
     { id: 'settings', label: currentConfig.labels.settings || 'الإعدادات والقوالب', icon: Settings, adminOnly: true },
   ];

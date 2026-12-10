@@ -6,17 +6,20 @@ import {
   Trash2,
   X,
   Building2,
-  CheckCircle2,
+  Users,
 } from 'lucide-react';
 import { db } from '../data/localDb';
 import { JobPosition, JobType } from '../types';
 import { useConfirm } from '../context/ConfirmContext';
+import { useToast } from '../context/ToastContext';
 
 export const JobPositionsSettings: React.FC = () => {
   const { confirmDialog } = useConfirm();
+  const { showToast } = useToast();
   const currentUser = db.getCurrentUser();
   const jobPositions = db.getJobPositions();
   const orgUnits = db.getOrgUnits();
+  const employees = db.getEmployees();
 
   // Modals & form state
   const [showAddModal, setShowAddModal] = useState(false);
@@ -41,8 +44,9 @@ export const JobPositionsSettings: React.FC = () => {
       setJobName('');
       setJobType('technical');
       setJobUnitId('');
+      showToast('success', 'تمت إضافة المسمى الوظيفي بنجاح.');
     } catch (err: any) {
-      alert(err.message || 'حدث خطأ أثناء إضافة المسمى الوظيفي');
+      showToast('error', err?.message || 'حدث خطأ أثناء إضافة المسمى الوظيفي');
     }
   };
 
@@ -66,20 +70,37 @@ export const JobPositionsSettings: React.FC = () => {
         organizational_unit_id: jobUnitId || null,
       });
       setEditingJob(null);
+      showToast('success', 'تم تحديث بيانات المسمى الوظيفي بنجاح.');
     } catch (err: any) {
-      alert(err.message || 'خطأ أثناء تعديل المسمى الوظيفي');
+      showToast('error', err?.message || 'خطأ أثناء تعديل المسمى الوظيفي');
     }
   };
 
   const handleDeleteJob = (id: string) => {
+    const targetJob = jobPositions.find((j) => j.id === id);
+    const linkedEmployeesCount = employees.filter((e) => e.job_position_id === id).length;
+
+    if (linkedEmployeesCount > 0) {
+      showToast(
+        'error',
+        `لا يمكن حذف المسمى الوظيفي "${targetJob?.name || ''}" لأنه مرتبط بـ ${linkedEmployeesCount} موظف حالي؛ يرجى تعديل مسمياتهم الوظيفية أولاً.`,
+        { title: 'تعذر حذف المسمى الوظيفي' }
+      );
+      return;
+    }
+
     confirmDialog({
       title: 'تأكيد حذف المسمى الوظيفي',
-      message: 'هل أنت متأكد من حذف هذا المسمى الوظيفي؟',
+      message: `هل أنت متأكد من حذف المسمى الوظيفي "${targetJob?.name || ''}"؟`,
+      isDanger: true,
       onConfirm: () => {
         try {
           db.deleteJobPosition(id);
+          showToast('success', 'تم حذف المسمى الوظيفي بنجاح.');
         } catch (err: any) {
-          console.error('Error deleting job position:', err);
+          showToast('error', err?.message || 'تعذر حذف المسمى الوظيفي.', {
+            title: 'تعذر حذف المسمى الوظيفي',
+          });
         }
       },
     });
@@ -87,6 +108,7 @@ export const JobPositionsSettings: React.FC = () => {
 
   return (
     <div className="space-y-5">
+
       {/* Top Banner */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-2xl bg-white/70 border border-white/80">
         <div>
@@ -123,28 +145,42 @@ export const JobPositionsSettings: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {jobPositions.map((job) => (
-            <div
-              key={job.id}
-              className="p-4 rounded-2xl bg-white/80 border border-white/90 space-y-3 flex flex-col justify-between shadow-sm hover:border-blue-200 transition-all"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-sm font-bold text-[#1A1A2E]">{job.name}</h4>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 shrink-0">
-                    {job.job_type === 'technical' ? 'فني تقني' : job.job_type === 'administrative' ? 'إداري' : 'أخصائي/قضائي'}
-                  </span>
+          {jobPositions.map((job) => {
+            const empCount = employees.filter((e) => e.job_position_id === job.id).length;
+            return (
+              <div
+                key={job.id}
+                className="p-4 rounded-2xl bg-white/80 border border-white/90 space-y-3 flex flex-col justify-between shadow-sm hover:border-blue-200 transition-all"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-sm font-bold text-[#1A1A2E]">{job.name}</h4>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 shrink-0">
+                      {job.job_type === 'technical'
+                        ? 'فني تقني'
+                        : job.job_type === 'administrative'
+                        ? 'إداري'
+                        : 'أخصائي/قضائي'}
+                    </span>
+                  </div>
+                  <div className="flex items-center flex-wrap gap-x-3 gap-y-1 mt-1.5">
+                    {job.organizational_unit_id ? (
+                      <p className="text-[11px] text-[#4A90D9] font-semibold flex items-center gap-1">
+                        <Building2 className="w-3 h-3 inline shrink-0" />
+                        <span>
+                          مخصص لـ:{' '}
+                          {orgUnits.find((u) => u.id === job.organizational_unit_id)?.name}
+                        </span>
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-gray-400">عام لكافة الإدارات</p>
+                    )}
+                    <span className="text-[11px] text-slate-500 flex items-center gap-1">
+                      <Users className="w-3 h-3 text-slate-400" />
+                      <span>{empCount} موظف</span>
+                    </span>
+                  </div>
                 </div>
-                {job.organizational_unit_id && (
-                  <p className="text-[11px] text-[#4A90D9] mt-1.5 font-semibold flex items-center gap-1">
-                    <Building2 className="w-3 h-3 inline shrink-0" />
-                    <span>مخصص لـ: {orgUnits.find((u) => u.id === job.organizational_unit_id)?.name}</span>
-                  </p>
-                )}
-                {!job.organizational_unit_id && (
-                  <p className="text-[11px] text-gray-400 mt-1.5">عام لكافة الإدارات</p>
-                )}
-              </div>
 
               <div className="pt-2.5 border-t border-gray-100 flex items-center justify-between">
                 <button
@@ -164,8 +200,9 @@ export const JobPositionsSettings: React.FC = () => {
                   </button>
                 )}
               </div>
-            </div>
-          ))}
+              </div>
+            );
+          })}
 
           {jobPositions.length === 0 && (
             <div className="col-span-full p-12 text-center text-gray-500 text-xs space-y-2">

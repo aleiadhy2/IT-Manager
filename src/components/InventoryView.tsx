@@ -53,7 +53,7 @@ export const InventoryView: React.FC = () => {
     );
   }
 
-  const [activeTab, setActiveTab] = useState<'items' | 'supply_invoices' | 'licenses' | 'ledger'>('items');
+  const [activeSection, setActiveSection] = useState<'items' | 'supply_invoices' | 'licenses' | 'ledger' | null>(null);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showLowStockOnly, setShowLowStockOnly] = useState(false);
@@ -387,67 +387,184 @@ export const InventoryView: React.FC = () => {
     }
   };
 
-  return (
-    <div className="space-y-6">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
+  interface InventoryCardConfig {
+    id: 'items' | 'supply_invoices' | 'licenses' | 'ledger';
+    title: string;
+    description: string;
+    gradientClass: string;
+    borderClass: string;
+    titleHoverClass: string;
+    iconColorClass: string;
+    icon: React.ComponentType<{ className?: string; strokeWidth?: number; 'aria-hidden'?: boolean }>;
+    badgeCount?: number;
+  }
+
+  const INVENTORY_HUB_CARDS: InventoryCardConfig[] = [
+    {
+      id: 'items',
+      title: 'أصناف وقطع الغيار',
+      description: 'إدارة وتتبع أصناف المخزون، الأرصدة، الحد الأدنى، وإضافة صنف جديد.',
+      gradientClass: 'from-white to-[#D1FAE5] hover:from-white hover:to-[#BEF5D9]',
+      borderClass: 'border-emerald-200/90 hover:border-emerald-500',
+      titleHoverClass: 'group-hover:text-emerald-700',
+      iconColorClass: 'text-emerald-500',
+      icon: Package,
+      badgeCount: items.length,
+    },
+    {
+      id: 'supply_invoices',
+      title: 'عمليات التوريد المخزني',
+      description: 'تسجيل واعتماد فواتير التوريد المخزني وعمليات الشراء وربطها بالطلبات الرسمية.',
+      gradientClass: 'from-white to-[#FEF3C7] hover:from-white hover:to-[#FDE68A]/80',
+      borderClass: 'border-amber-200/90 hover:border-amber-500',
+      titleHoverClass: 'group-hover:text-amber-700',
+      iconColorClass: 'text-amber-500',
+      icon: DollarSign,
+      badgeCount: supplyInvoices.length,
+    },
+    {
+      id: 'licenses',
+      title: 'تراخيص البرمجيات والأنظمة',
+      description: 'متابعة تراخيص البرمجيات والأنظمة، المقاعد المتاحة، وتاريخ انتهاء الصلاحية.',
+      gradientClass: 'from-white to-[#E0E7FF] hover:from-white hover:to-[#C7D2FE]',
+      borderClass: 'border-indigo-200/90 hover:border-indigo-500',
+      titleHoverClass: 'group-hover:text-indigo-700',
+      iconColorClass: 'text-indigo-500',
+      icon: Shield,
+      badgeCount: items.filter((i) => i.tracking_mode === 'license').length,
+    },
+    {
+      id: 'ledger',
+      title: 'سجل الحركات المعتمدة',
+      description: 'سجل كامل وتاريخي لجميع الحركات المخزنية المعتمدة من توريد وصرف.',
+      gradientClass: 'from-white to-[#CFE3FF] hover:from-white hover:to-[#BED8FF]',
+      borderClass: 'border-sky-200/90 hover:border-[#4A90D9]',
+      titleHoverClass: 'group-hover:text-[#1D4ED8]',
+      iconColorClass: 'text-[#3B82F6]',
+      icon: History,
+      badgeCount: transactions.length,
+    },
+  ];
+
+  if (activeSection === null) {
+    return (
+      <div className="space-y-6 pb-28 sm:pb-24">
+        <header className="space-y-1">
           <h2 className="text-xl sm:text-2xl font-extrabold text-[#1A1A2E] tracking-tight">
             المخزون الموحد وقطع الغيار والتراخيص
           </h2>
           <p className="text-xs sm:text-sm text-[#4A4A5A]">
-            إدارة النزاهة المالية والحركات، عمليات التوريد المخزني، ومتابعة الأصناف
+            إدارة النزاهة المالية والحركات، عمليات التوريد المخزني، ومتابعة الأصناف والتراخيص
           </p>
+        </header>
+
+        <section
+          aria-label="أقسام المخزون"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-4"
+        >
+          {INVENTORY_HUB_CARDS.map((card) => {
+            const IconComp = card.icon;
+            return (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() => setActiveSection(card.id)}
+                className={`group relative overflow-hidden bg-gradient-to-l ${card.gradientClass} rounded-2xl px-5 py-4 sm:px-6 sm:py-5 border ${card.borderClass} shadow-[0_10px_26px_-6px_rgba(15,23,42,0.18)] hover:shadow-[0_14px_30px_-6px_rgba(37,99,235,0.24)] transition-all duration-200 cursor-pointer flex items-center justify-between gap-3 text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4A90D9]`}
+              >
+                <div className="relative z-10 min-w-0 flex-1 pl-20 sm:pl-24 space-y-1">
+                  <div className="flex items-center gap-2">
+                    <h3
+                      className={`text-base sm:text-lg font-extrabold text-[#1A1A2E] ${card.titleHoverClass} transition-colors leading-snug`}
+                    >
+                      {card.title}
+                    </h3>
+                    {card.badgeCount !== undefined && (
+                      <span className="px-2 py-0.5 rounded-full bg-white/80 border border-slate-200 text-[11px] font-mono font-bold text-slate-700">
+                        {card.badgeCount}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-600 leading-snug">{card.description}</p>
+                </div>
+
+                <IconComp
+                  className={`pointer-events-none absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 -rotate-12 group-hover:-rotate-6 w-28 h-28 sm:w-32 sm:h-32 ${card.iconColorClass} opacity-[0.52] group-hover:opacity-65 transition-all duration-200`}
+                  strokeWidth={1.5}
+                  aria-hidden={true}
+                />
+              </button>
+            );
+          })}
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6 pb-28 sm:pb-24">
+      {/* Workspace Header with Back Button */}
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start sm:items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setActiveSection(null)}
+            className="px-3 py-2 rounded-xl bg-white/95 hover:bg-white border border-slate-200 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+          >
+            <span>القائمة الرئيسية</span>
+          </button>
+
+          <div className="space-y-0.5">
+            <h2 className="text-lg sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">
+              {activeSection === 'items' && 'أصناف وقطع الغيار'}
+              {activeSection === 'supply_invoices' && 'عمليات التوريد المخزني'}
+              {activeSection === 'licenses' && 'تراخيص البرمجيات والأنظمة'}
+              {activeSection === 'ledger' && 'سجل الحركات المعتمدة'}
+            </h2>
+            <p className="text-xs text-[#475569]">
+              {activeSection === 'items' && 'إدارة الأرصدة والحد الأدنى والأصناف المخزنية'}
+              {activeSection === 'supply_invoices' && 'متابعة فواتير التوريد والشراء والاعتماد'}
+              {activeSection === 'licenses' && 'متابعة تراخيص الأنظمة والمقاعد ومفاتيح التفعيل'}
+              {activeSection === 'ledger' && 'سجل الحركات التاريخية المعتمدة من توريد وصرف'}
+            </p>
+          </div>
         </div>
 
-      </div>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          {activeSection === 'items' && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingItem(null);
+                setNewItemName('');
+                setNewItemSku('');
+                setNewItemManufacturer('');
+                setShowAddItemModal(true);
+              }}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-2 transition-colors cursor-pointer shadow-xs shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>إضافة صنف مخزني</span>
+            </button>
+          )}
 
-      {/* Main Tabs */}
-      <div className="flex border-b border-white/60 gap-4 overflow-x-auto">
-        <button
-          onClick={() => setActiveTab('items')}
-          className={`pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all whitespace-nowrap ${
-            activeTab === 'items'
-              ? 'border-[#4A90D9] text-[#4A90D9]'
-              : 'border-transparent text-[#4A4A5A] hover:text-[#1A1A2E]'
-          }`}
-        >
-          أصناف وقطع الغيار ({items.length})
-        </button>
-        <button
-          onClick={() => setActiveTab('supply_invoices')}
-          className={`pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all whitespace-nowrap ${
-            activeTab === 'supply_invoices'
-              ? 'border-[#4A90D9] text-[#4A90D9]'
-              : 'border-transparent text-[#4A4A5A] hover:text-[#1A1A2E]'
-          }`}
-        >
-          عمليات التوريد المخزني ({supplyInvoices.length})
-        </button>
-        <button
-          onClick={() => setActiveTab('licenses')}
-          className={`pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all whitespace-nowrap ${
-            activeTab === 'licenses'
-              ? 'border-[#4A90D9] text-[#4A90D9]'
-              : 'border-transparent text-[#4A4A5A] hover:text-[#1A1A2E]'
-          }`}
-        >
-          تراخيص البرمجيات والأنظمة ({items.filter((i) => i.tracking_mode === 'license').length})
-        </button>
-        <button
-          onClick={() => setActiveTab('ledger')}
-          className={`pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all whitespace-nowrap ${
-            activeTab === 'ledger'
-              ? 'border-[#4A90D9] text-[#4A90D9]'
-              : 'border-transparent text-[#4A4A5A] hover:text-[#1A1A2E]'
-          }`}
-        >
-          سجل الحركات المعتمدة (Transactions Ledger)
-        </button>
-      </div>
+          {activeSection === 'supply_invoices' && (
+            <button
+              type="button"
+              onClick={() => {
+                resetInvoiceForm();
+                setShowSupplyInvoiceModal(true);
+              }}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-2 transition-colors cursor-pointer shadow-xs shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>تسجيل فاتورة توريد جديدة</span>
+            </button>
+          )}
+        </div>
+      </header>
 
       {/* TAB 1: ITEMS */}
-      {activeTab === 'items' && (
+      {activeSection === 'items' && (
         <div className="space-y-4">
           {/* Filters Bar */}
           <div className="glass-card-t1 rounded-2xl p-4 border border-white/80 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
@@ -586,7 +703,7 @@ export const InventoryView: React.FC = () => {
       )}
 
       {/* TAB 2: SUPPLY INVOICES (عمليات التوريد المخزني) */}
-      {activeTab === 'supply_invoices' && (
+      {activeSection === 'supply_invoices' && (
         <div className="space-y-4">
           <div className="glass-card-t1 rounded-3xl overflow-hidden border border-white/80 shadow-sm">
             <div className="overflow-x-auto">
@@ -748,7 +865,7 @@ export const InventoryView: React.FC = () => {
       )}
 
       {/* TAB 3: LICENSES */}
-      {activeTab === 'licenses' && (
+      {activeSection === 'licenses' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {items
             .filter((i) => i.tracking_mode === 'license')
@@ -807,7 +924,7 @@ export const InventoryView: React.FC = () => {
       )}
 
       {/* TAB 4: LEDGER */}
-      {activeTab === 'ledger' && (
+      {activeSection === 'ledger' && (
         <div className="glass-card-t1 rounded-3xl overflow-hidden border border-white/80 shadow-sm">
           <div className="overflow-x-auto">
             <table className="w-full text-right text-xs">
