@@ -79,31 +79,46 @@ export const OfficialRequestsView: React.FC = () => {
       return;
     }
 
-    try {
-      db.saveOfficialRequest(
-        {
-          id: editingRequest ? editingRequest.id : undefined,
-          request_number: reqNumber.trim(),
-          request_date: new Date(reqDate).getTime(),
-          submitted_to_employee_id: submittedToId,
-          request_type: reqType,
-          status: reqStatus,
-          status_notes: statusNotes.trim() || null,
-          general_notes: generalNotes.trim() || null,
-        },
-        lines.map((l) => ({
-          item_description: l.item_description.trim(),
-          quantity: l.quantity,
-          notes: l.notes.trim() || undefined,
-        }))
-      );
+    const saveRequest = () => {
+      try {
+        db.saveOfficialRequest(
+          {
+            id: editingRequest ? editingRequest.id : undefined,
+            request_number: reqNumber.trim(),
+            request_date: new Date(reqDate).getTime(),
+            submitted_to_employee_id: submittedToId,
+            request_type: reqType,
+            status: reqStatus,
+            status_notes: statusNotes.trim() || null,
+            general_notes: generalNotes.trim() || null,
+          },
+          lines.map((l) => ({
+            item_description: l.item_description.trim(),
+            quantity: l.quantity,
+            notes: l.notes.trim() || undefined,
+          }))
+        );
 
-      setShowModal(false);
-      setEditingRequest(null);
-      resetForm();
-    } catch (err: any) {
-      alert(err.message || 'خطأ أثناء حفظ الطلب الرسمي');
+        setShowModal(false);
+        setEditingRequest(null);
+        resetForm();
+      } catch (err: any) {
+        alert(err.message || 'خطأ أثناء حفظ الطلب الرسمي');
+      }
+    };
+
+    if (editingRequest) {
+      confirmDialog({
+        title: 'تأكيد تعديل الطلب الرسمي',
+        message: `هل أنت متأكد من حفظ التعديلات على الطلب الرسمي رقم "${reqNumber.trim()}" (الحالة: ${reqStatus})؟`,
+        confirmText: 'نعم، حفظ التعديلات',
+        variant: 'warning',
+        onConfirm: saveRequest,
+      });
+      return;
     }
+
+    saveRequest();
   };
 
   const resetForm = () => {

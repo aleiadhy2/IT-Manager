@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Wrench,
   Plus,
@@ -356,11 +356,14 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
   const [requestPartItem, setRequestPartItem] = useState('');
   const [requestPartQty, setRequestPartQty] = useState(1);
   const [partLines, setPartLines] = useState<{ itemId: string; requestedQty: number }[]>([]);
+  const [pendingEditLines, setPendingEditLines] = useState<{ itemId: string; requestedQty: number }[]>([]);
+  const [pendingAddItem, setPendingAddItem] = useState<string>('');
+  const [pendingAddQty, setPendingAddQty] = useState<number>(1);
   const [adminApprovalLines, setAdminApprovalLines] = useState<Record<string, number>>({});
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  // Printable A5 modal state
+  // Printable A4 modal state
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [printHighlightLines, setPrintHighlightLines] = useState<{ itemId: string; requestedQty: number }[]>([]);
 
@@ -374,6 +377,18 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
   const [ticketOwnerId, setTicketOwnerId] = useState<string>('');
   const [createError, setCreateError] = useState<string | null>(null);
   const [ownerSearchQuery, setOwnerSearchQuery] = useState('');
+  const [ownerDropdownOpen, setOwnerDropdownOpen] = useState(false);
+  const ownerDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (ownerDropdownRef.current && !ownerDropdownRef.current.contains(event.target as Node)) {
+        setOwnerDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
   const [assignSearchOpen, setAssignSearchOpen] = useState(false);
   const [assignSearchQuery, setAssignSearchQuery] = useState('');
   const [isTeamAssignMode, setIsTeamAssignMode] = useState(false);
@@ -551,11 +566,21 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
   useEffect(() => {
     if (selectedTicket && selectedTicket.status === 'awaiting_parts_approval') {
       const initialQtys: Record<string, number> = {};
+      const pendingLinesInit: { itemId: string; requestedQty: number }[] = [];
       const pendingReq = selectedTicket.partRequests?.find((pr: any) => pr.status === 'pending');
       pendingReq?.lines?.forEach((line: any) => {
         initialQtys[line.inventory_item_id] = line.quantity_approved ?? line.quantity_requested;
+        pendingLinesInit.push({
+          itemId: line.inventory_item_id,
+          requestedQty: line.quantity_requested,
+        });
       });
       setAdminApprovalLines(initialQtys);
+      setPendingEditLines(pendingLinesInit);
+      setPendingAddItem('');
+      setPendingAddQty(1);
+    } else {
+      setPendingEditLines([]);
     }
   }, [selectedTicket?.id, selectedTicket?.status, dbRevision]);
 
@@ -629,6 +654,12 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
           ? colleague.id
           : selectedOwner?.id || ticketOwnerId || myEmpId || employees[0]?.id || 'emp-001';
 
+      const isEngineerCreator =
+        userRole === 'network_engineer' || userRole === 'support_engineer';
+      const autoAssignedTechId = isEngineerCreator
+        ? currentUserEmployee?.id || myEmpId || myUserId || null
+        : null;
+
       db.saveTicket({
         subject: newSubject.trim(),
         description: newDescription.trim(),
@@ -637,12 +668,15 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
         asset_id: newAssetId || null,
         requester_employee_id: effectiveRequesterId,
         actual_reporter_name: actualReporterDisplayName,
+        assigned_technician_id: autoAssignedTechId,
+        assigned_technician_ids: autoAssignedTechId ? [autoAssignedTechId] : [],
       });
       setShowCreateModal(false);
       setNewSubject('');
       setNewDescription('');
       setNewAssetId('');
       setOwnerSearchQuery('');
+      setOwnerDropdownOpen(false);
       setCreateError(null);
     } catch (err: any) {
       setCreateError(err.message || 'خطأ أثناء إنشاء التذكرة');
@@ -664,32 +698,48 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
 
   const handleAssignEngineer = (techIdOrIds: string | string[] | null) => {
     if (!selectedTicket) return;
-    setActionError(null);
-    setActionSuccess(null);
-    try {
-      const updated = db.assignTicket(selectedTicket.id, techIdOrIds);
-      setSelectedTicket(updated);
-      const ids = Array.isArray(techIdOrIds)
-        ? techIdOrIds.filter(Boolean)
-        : techIdOrIds
-        ? [techIdOrIds]
-        : [];
-      const leaderTech = ids[0] ? employees.find((e) => e.id === ids[0]) : null;
-      if (ids.length > 1 && leaderTech) {
-        setActionSuccess(
-          `تم تعيين فريق من ${ids.length} مهندسين (قائد الفريق: ${leaderTech.full_name}) مع بقاء الحالة (مقدمة) لحين قبول القائد!`
-        );
-      } else if (leaderTech) {
-        setActionSuccess(
-          `تم تعيين المهندس (${leaderTech.full_name}) للتذكرة مع بقاء الحالة (مقدمة) لحين قبول المهندس!`
-        );
-      } else {
-        setActionSuccess('تم إلغاء التعيين وإعادة حالة التذكرة إلى (مقدمة) مع إلغاء أي طلبات قطع غير معتمدة!');
+    const ids = Array.isArray(techIdOrIds)
+      ? techIdOrIds.filter(Boolean)
+      : techIdOrIds
+      ? [techIdOrIds]
+      : [];
+    const leaderTech = ids[0] ? employees.find((e) => e.id === ids[0]) : null;
+    const isUnassign = ids.length === 0;
+
+    const executeAssign = () => {
+      setActionError(null);
+      setActionSuccess(null);
+      try {
+        const updated = db.assignTicket(selectedTicket.id, techIdOrIds);
+        setSelectedTicket(updated);
+        if (ids.length > 1 && leaderTech) {
+          setActionSuccess(
+            `تم تعيين فريق من ${ids.length} مهندسين (قائد الفريق: ${leaderTech.full_name}) مع بقاء الحالة (مقدمة) لحين قبول القائد!`
+          );
+        } else if (leaderTech) {
+          setActionSuccess(
+            `تم تعيين المهندس (${leaderTech.full_name}) للتذكرة مع بقاء الحالة (مقدمة) لحين قبول المهندس!`
+          );
+        } else {
+          setActionSuccess('تم إلغاء التعيين وإعادة حالة التذكرة إلى (مقدمة) مع إلغاء أي طلبات قطع غير معتمدة!');
+        }
+        setTimeout(() => setActionSuccess(null), 4000);
+      } catch (err: any) {
+        setActionError(err.message || 'حدث خطأ أثناء تعيين المهندس');
       }
-      setTimeout(() => setActionSuccess(null), 4000);
-    } catch (err: any) {
-      setActionError(err.message || 'حدث خطأ أثناء تعيين المهندس');
-    }
+    };
+
+    confirmDialog({
+      title: isUnassign ? 'تأكيد إلغاء التعيين' : 'تأكيد تعيين المهندس',
+      message: isUnassign
+        ? `هل أنت متأكد من إلغاء تعيين المهندس/الفريق للتذكرة (${selectedTicket.ticket_number}) وإعادة حالتها إلى "مقدمة"؟`
+        : ids.length > 1 && leaderTech
+        ? `هل أنت متأكد من تعيين فريق من ${ids.length} مهندسين (القائد: ${leaderTech.full_name}) للتذكرة (${selectedTicket.ticket_number})؟`
+        : `هل أنت متأكد من تعيين المهندس (${leaderTech?.full_name || ''}) للتذكرة (${selectedTicket.ticket_number})؟`,
+      confirmText: isUnassign ? 'نعم، إلغاء التعيين' : 'نعم، تأكيد التعيين',
+      variant: isUnassign ? 'danger' : 'info',
+      onConfirm: executeAssign,
+    });
   };
 
   const handleUpdateTicket = (e: React.FormEvent) => {
@@ -702,30 +752,38 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
         : [editTechnicianId]
       : [];
 
-    try {
-      const updated = db.saveTicket({
-        id: editingTicket.id,
-        subject: editSubject.trim(),
-        description: editDescription.trim(),
-        priority: editPriority,
-        issue_category: editCategory,
-        asset_id: editAssetId || null,
-        assigned_technician_id: finalIds[0] || null,
-        assigned_technician_ids: finalIds,
-      });
+    confirmDialog({
+      title: 'تأكيد تعديل التذكرة',
+      message: `هل أنت متأكد من حفظ التعديلات على التذكرة (${editingTicket.ticket_number})؟`,
+      confirmText: 'نعم، حفظ التعديلات',
+      variant: 'warning',
+      onConfirm: () => {
+        try {
+          const updated = db.saveTicket({
+            id: editingTicket.id,
+            subject: editSubject.trim(),
+            description: editDescription.trim(),
+            priority: editPriority,
+            issue_category: editCategory,
+            asset_id: editAssetId || null,
+            assigned_technician_id: finalIds[0] || null,
+            assigned_technician_ids: finalIds,
+          });
 
-      const fresh = db.getTicketById(updated.id);
-      if (fresh) {
-        if (selectedTicket && selectedTicket.id === fresh.id) {
-          setSelectedTicket(fresh);
+          const fresh = db.getTicketById(updated.id);
+          if (fresh) {
+            if (selectedTicket && selectedTicket.id === fresh.id) {
+              setSelectedTicket(fresh);
+            }
+          }
+          setEditingTicket(null);
+          setActionSuccess('تم حفظ وتحديث بيانات البلاغ بنجاح!');
+          setTimeout(() => setActionSuccess(null), 3000);
+        } catch (err: any) {
+          setActionError(err.message || 'خطأ أثناء تعديل التذكرة');
         }
-      }
-      setEditingTicket(null);
-      setActionSuccess('تم حفظ وتحديث بيانات البلاغ بنجاح!');
-      setTimeout(() => setActionSuccess(null), 3000);
-    } catch (err: any) {
-      setActionError(err.message || 'خطأ أثناء تعديل التذكرة');
-    }
+      },
+    });
   };
 
   const handleDeleteTicket = (id: string) => {
@@ -756,32 +814,90 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
       | 'approve_completion'
       | 'return_for_revision'
       | 'cancel'
-      | 'resubmit'
+      | 'resubmit',
+    overridePartLines?: { itemId: string; requestedQty: number }[],
+    onAfterSuccess?: () => void
   ) => {
     if (!selectedTicket) return;
-    setActionError(null);
-    setActionSuccess(null);
+    const effectivePartLines = overridePartLines ?? partLines;
 
-    try {
-      db.transitionTicket(selectedTicket.id, action, {
-        comment: actionComment,
-        rating: completionRating,
-        returnReason: returnReason,
-        completionSummary: actionComment,
-        partLines: partLines.length > 0 ? partLines : undefined,
-      });
-      const fresh = db.getTicketById(selectedTicket.id);
-      if (fresh) {
-        setSelectedTicket(fresh);
+    const executeTransition = () => {
+      setActionError(null);
+      setActionSuccess(null);
+      try {
+        db.transitionTicket(selectedTicket.id, action, {
+          comment: actionComment,
+          rating: completionRating,
+          returnReason: returnReason,
+          completionSummary: actionComment,
+          partLines: effectivePartLines.length > 0 ? effectivePartLines : undefined,
+        });
+        const fresh = db.getTicketById(selectedTicket.id);
+        if (fresh) {
+          setSelectedTicket(fresh);
+        }
+        setActionSuccess('تم تحديث حالة التذكرة وحفظها بنجاح!');
+        setActionComment('');
+        setReturnReason('');
+        setPartLines([]);
+        onAfterSuccess?.();
+        setTimeout(() => setActionSuccess(null), 3000);
+      } catch (err: any) {
+        setActionError(err.message || 'حدث خطأ أثناء تغيير الحالة');
       }
-      setActionSuccess('تم تحديث حالة التذكرة وحفظها بنجاح!');
-      setActionComment('');
-      setReturnReason('');
-      setPartLines([]);
-      setTimeout(() => setActionSuccess(null), 3000);
-    } catch (err: any) {
-      setActionError(err.message || 'حدث خطأ أثناء تغيير الحالة');
+    };
+
+    const confirmMeta: Record<
+      string,
+      { title: string; message: string; confirmText: string; variant: 'info' | 'success' | 'warning' | 'danger' }
+    > = {
+      accept: {
+        title: 'تأكيد استلام ومباشرة البلاغ',
+        message: `هل تريد قبول التذكرة (${selectedTicket.ticket_number}) والبدء في تنفيذها؟`,
+        confirmText: 'نعم، بدء التنفيذ',
+        variant: 'info',
+      },
+      request_parts: {
+        title: 'تأكيد إرسال طلب قطع الغيار',
+        message: `هل أنت متأكد من إرسال طلب قطع الغيار للتذكرة (${selectedTicket.ticket_number}) للاعتماد؟`,
+        confirmText: 'نعم، إرسال الطلب',
+        variant: 'info',
+      },
+      submit_completion: {
+        title: 'تأكيد رفع تقرير الإنجاز',
+        message: `هل أنت متأكد من إنهاء العمل ورفع تقرير الإنجاز للتذكرة (${selectedTicket.ticket_number}) للمراجعة والاعتماد؟`,
+        confirmText: 'نعم، رفع الإنجاز',
+        variant: 'success',
+      },
+      approve_completion: {
+        title: 'تأكيد اعتماد الإنجاز وإغلاق البلاغ',
+        message: `هل أنت متأكد من اعتماد إنجاز التذكرة (${selectedTicket.ticket_number}) بتقييم (${completionRating}/10) وإغلاقها نهائياً؟`,
+        confirmText: 'نعم، اعتماد وإغلاق',
+        variant: 'success',
+      },
+      return_for_revision: {
+        title: 'تأكيد إعادة التذكرة للمراجعة',
+        message: `هل أنت متأكد من إعادة التذكرة (${selectedTicket.ticket_number}) للمهندس لاستكمال الملاحظات؟`,
+        confirmText: 'نعم، إعادة للمراجعة',
+        variant: 'warning',
+      },
+      resubmit: {
+        title: 'تأكيد استئناف العمل',
+        message: `هل تريد استئناف العمل على التذكرة (${selectedTicket.ticket_number}) بعد معالجة الملاحظات؟`,
+        confirmText: 'نعم، استئناف العمل',
+        variant: 'info',
+      },
+    };
+
+    if (confirmMeta[action]) {
+      confirmDialog({
+        ...confirmMeta[action],
+        onConfirm: executeTransition,
+      });
+      return;
     }
+
+    executeTransition();
   };
 
   const handleAdminApproveParts = () => {
@@ -808,21 +924,31 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
     const isPartial = payloadLines.some((l: any) => l.approvedQty < l.requestedQty);
     const action = isPartial ? 'partial_approve_parts' : 'approve_parts';
 
-    try {
-      db.transitionTicket(selectedTicket.id, action, {
-        comment: actionComment.trim() || (isPartial ? 'تم القبول الجزئي لكميات قطع الغيار المحددة' : 'تم اعتماد كامل قطع الغيار'),
-        partLines: payloadLines,
-      });
+    confirmDialog({
+      title: isPartial ? 'تأكيد الاعتماد الجزئي للقطع' : 'تأكيد اعتماد صرف قطع الغيار',
+      message: isPartial
+        ? `سيتم اعتماد الصرف الجزئي للكميات المحددة وحجزها للتذكرة (${selectedTicket.ticket_number}). هل تريد المتابعة؟`
+        : `سيتم اعتماد كامل قطع الغيار المطلوبة وحجزها للتذكرة (${selectedTicket.ticket_number}). هل تريد المتابعة؟`,
+      confirmText: 'نعم، اعتماد الصرف',
+      variant: 'success',
+      onConfirm: () => {
+        try {
+          db.transitionTicket(selectedTicket.id, action, {
+            comment: actionComment.trim() || (isPartial ? 'تم القبول الجزئي لكميات قطع الغيار المحددة' : 'تم اعتماد كامل قطع الغيار'),
+            partLines: payloadLines,
+          });
 
-      const fresh = db.getTicketById(selectedTicket.id);
-      if (fresh) setSelectedTicket(fresh);
+          const fresh = db.getTicketById(selectedTicket.id);
+          if (fresh) setSelectedTicket(fresh);
 
-      setActionSuccess(isPartial ? 'تم اعتماد الصرف الجزئي وحجز القطع بنجاح!' : 'تم اعتماد كامل قطع الغيار وحجزها بنجاح!');
-      setActionComment('');
-      setTimeout(() => setActionSuccess(null), 3500);
-    } catch (err: any) {
-      setActionError(err.message || 'خطأ أثناء اعتماد قطع الغيار');
-    }
+          setActionSuccess(isPartial ? 'تم اعتماد الصرف الجزئي وحجز القطع بنجاح!' : 'تم اعتماد كامل قطع الغيار وحجزها بنجاح!');
+          setActionComment('');
+          setTimeout(() => setActionSuccess(null), 3500);
+        } catch (err: any) {
+          setActionError(err.message || 'خطأ أثناء اعتماد قطع الغيار');
+        }
+      },
+    });
   };
 
   const handleAdminRejectParts = () => {
@@ -836,22 +962,30 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
       return;
     }
 
-    try {
-      db.transitionTicket(selectedTicket.id, 'reject_parts', {
-        returnReason: reason,
-        comment: reason,
-      });
+    confirmDialog({
+      title: 'تأكيد إرجاع طلب قطع الغيار',
+      message: `هل أنت متأكد من رفض/إرجاع طلب قطع الغيار للتذكرة (${selectedTicket.ticket_number}) للمهندس؟\nالسبب: ${reason}`,
+      confirmText: 'نعم، إرجاع الطلب',
+      variant: 'warning',
+      onConfirm: () => {
+        try {
+          db.transitionTicket(selectedTicket.id, 'reject_parts', {
+            returnReason: reason,
+            comment: reason,
+          });
 
-      const fresh = db.getTicketById(selectedTicket.id);
-      if (fresh) setSelectedTicket(fresh);
+          const fresh = db.getTicketById(selectedTicket.id);
+          if (fresh) setSelectedTicket(fresh);
 
-      setActionSuccess('تم إرجاع طلب قطع الغيار للمهندس للمراجعة والتعديل بنجاح!');
-      setReturnReason('');
-      setActionComment('');
-      setTimeout(() => setActionSuccess(null), 3500);
-    } catch (err: any) {
-      setActionError(err.message || 'خطأ أثناء إرجاع طلب قطع الغيار');
-    }
+          setActionSuccess('تم إرجاع طلب قطع الغيار للمهندس للمراجعة والتعديل بنجاح!');
+          setReturnReason('');
+          setActionComment('');
+          setTimeout(() => setActionSuccess(null), 3500);
+        } catch (err: any) {
+          setActionError(err.message || 'خطأ أثناء إرجاع طلب قطع الغيار');
+        }
+      },
+    });
   };
 
   const ticketHistory = selectedTicket ? db.getTicketHistories(selectedTicket.id) : [];
@@ -1623,10 +1757,10 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                       setShowPrintModal(true);
                     }}
                     className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                    title="استعراض وطباعة استمارة صرف قطع الغيار (A5)"
+                    title="استعراض وطباعة استمارة صرف قطع الغيار (A4)"
                   >
                     <Printer className="w-3.5 h-3.5" />
-                    <span className="hidden xs:inline">استمارة A5</span>
+                    <span className="hidden xs:inline">استمارة A4</span>
                   </button>
 
                   {canUserEditTicket(selectedTicket) && (
@@ -1725,35 +1859,36 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                     : 'bg-amber-50/70 border-amber-200'
                 }`}
               >
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                  <div className="flex items-start gap-3 flex-1 min-w-0">
-                    <div
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-                        selectedTicket.assigned_technician_id
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-amber-600 text-white'
-                      }`}
-                    >
-                      {selectedTicket.assigned_technician_id ? (
-                        (selectedTicket.technicians?.length || 0) > 1 ? (
-                          <Users className="w-4 h-4" />
-                        ) : (
-                          <UserCheck className="w-4 h-4" />
-                        )
+                <div className="flex items-start gap-3">
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                      selectedTicket.assigned_technician_id
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-amber-600 text-white'
+                    }`}
+                  >
+                    {selectedTicket.assigned_technician_id ? (
+                      (selectedTicket.technicians?.length || 0) > 1 ? (
+                        <Users className="w-4 h-4" />
                       ) : (
-                        <Wrench className="w-4 h-4" />
-                      )}
-                    </div>
+                        <UserCheck className="w-4 h-4" />
+                      )
+                    ) : (
+                      <Wrench className="w-4 h-4" />
+                    )}
+                  </div>
 
-                    <div className="flex-1 min-w-0">
-                      <span className="text-[11px] font-bold text-slate-600 block">
-                        {(selectedTicket.technicians?.length || 0) > 1
-                          ? `فريق الصيانة المعين (${selectedTicket.technicians?.length} مهندسين):`
-                          : 'المهندس المعين واستلام البلاغ:'}
-                      </span>
-                      {selectedTicket.assigned_technician_id &&
-                      (selectedTicket.technicians?.length || selectedTicket.technician) ? (
-                        <div className="space-y-1.5 mt-1.5">
+                  <div className="flex-1 min-w-0">
+                    <span className="text-[11px] font-bold text-slate-600 block">
+                      {(selectedTicket.technicians?.length || 0) > 1
+                        ? `فريق الصيانة المعين (${selectedTicket.technicians?.length} مهندسين):`
+                        : 'المهندس المعين واستلام البلاغ:'}
+                    </span>
+
+                    {selectedTicket.assigned_technician_id &&
+                    (selectedTicket.technicians?.length || selectedTicket.technician) ? (
+                      <div className="mt-1.5 flex items-start justify-between gap-2">
+                        <div className="flex-1 min-w-0 space-y-1.5">
                           {(selectedTicket.technicians && selectedTicket.technicians.length > 0
                             ? selectedTicket.technicians
                             : selectedTicket.technician
@@ -1762,15 +1897,15 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                           ).map((tech: any, idx: number) => (
                             <div
                               key={tech.id}
-                              className={`flex items-center justify-between gap-2 flex-wrap px-3 py-1.5 rounded-lg border ${
+                              className={`flex items-center justify-between gap-2 flex-wrap px-3 py-2 rounded-lg border ${
                                 idx === 0
                                   ? 'bg-blue-600 text-white border-blue-700'
                                   : 'bg-white text-slate-800 border-slate-200'
                               }`}
                             >
-                              <span className="font-bold text-xs">{tech.full_name}</span>
+                              <span className="font-bold text-xs truncate">{tech.full_name}</span>
                               <span
-                                className={`text-[10px] font-semibold ${
+                                className={`text-[10px] font-semibold shrink-0 ${
                                   idx === 0 ? 'text-blue-100' : 'text-slate-500'
                                 }`}
                               >
@@ -1783,56 +1918,8 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                             </div>
                           ))}
                         </div>
-                      ) : (
-                        <span className="font-extrabold text-sm text-amber-900 mt-1 block">
-                          بلاغ شاغر (لم يُعين مهندس بعد)
-                        </span>
-                      )}
-                    </div>
-                  </div>
 
-                  {/* Actions for Engineer Claim & Admin Assignment */}
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto shrink-0">
-                    {(userRole === 'network_engineer' || userRole === 'support_engineer') &&
-                      !selectedTicket.assigned_technician_id && (
-                        <button
-                          type="button"
-                          onClick={() => handleAssignEngineer(myEmpId)}
-                          className="w-full sm:w-auto px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <Wrench className="w-3.5 h-3.5" />
-                          <span>استلام البلاغ باسمي الآن</span>
-                        </button>
-                      )}
-
-                    {(userRole === 'system_admin' || userRole === 'approval_authority') && (
-                      <div className="relative flex items-center gap-1.5 w-full sm:w-auto">
-                        {!selectedTicket.assigned_technician_id &&
-                          selectedTicket.status !== 'completed' &&
-                          selectedTicket.status !== 'cancelled' && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const nextOpen = !assignSearchOpen;
-                                setAssignSearchOpen(nextOpen);
-                                setAssignSearchQuery('');
-                                if (!nextOpen) {
-                                  setIsTeamAssignMode(false);
-                                  setDraftTeamIds([]);
-                                }
-                              }}
-                              className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:border-[#4A90D9] text-xs font-bold text-[#0F172A] flex items-center justify-between sm:justify-start gap-1.5 transition-colors cursor-pointer"
-                            >
-                              <UserCheck className="w-3.5 h-3.5 text-[#4A90D9]" />
-                              <span>
-                                {userRole === 'system_admin'
-                                  ? 'تعيين مهندس أو فريق...'
-                                  : 'تعيين مهندس أو فني...'}
-                              </span>
-                            </button>
-                          )}
-
-                        {userRole === 'system_admin' && selectedTicket.assigned_technician_id && (
+                        {userRole === 'system_admin' && (
                           <button
                             type="button"
                             onClick={() => {
@@ -1841,15 +1928,59 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                               setDraftTeamIds([]);
                               handleAssignEngineer(null);
                             }}
-                            className="px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold transition-colors cursor-pointer"
+                            className="shrink-0 px-3.5 py-2 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
                             title="إلغاء تعيين المهندس/الفريق وإعادة الحالة إلى مقدمة"
                           >
                             إلغاء التعيين
                           </button>
                         )}
+                      </div>
+                    ) : (
+                      <div className="mt-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <span className="font-extrabold text-sm text-amber-900">
+                          بلاغ شاغر (لم يُعين مهندس بعد)
+                        </span>
 
-                        {assignSearchOpen && !selectedTicket.assigned_technician_id && (
-                          <div className="absolute right-0 sm:left-0 sm:right-auto top-full mt-1.5 w-80 bg-white rounded-xl shadow-2xl border border-slate-200 p-3 z-50 space-y-2.5">
+                        {/* Actions for Engineer Claim & Admin Assignment when unassigned */}
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                          {(userRole === 'network_engineer' || userRole === 'support_engineer') && (
+                            <button
+                              type="button"
+                              onClick={() => handleAssignEngineer(myEmpId)}
+                              className="w-full sm:w-auto px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <Wrench className="w-3.5 h-3.5" />
+                              <span>استلام البلاغ باسمي الآن</span>
+                            </button>
+                          )}
+
+                          {(userRole === 'system_admin' || userRole === 'approval_authority') &&
+                            selectedTicket.status !== 'completed' &&
+                            selectedTicket.status !== 'cancelled' && (
+                              <div className="relative flex items-center gap-1.5 w-full sm:w-auto">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextOpen = !assignSearchOpen;
+                                    setAssignSearchOpen(nextOpen);
+                                    setAssignSearchQuery('');
+                                    if (!nextOpen) {
+                                      setIsTeamAssignMode(false);
+                                      setDraftTeamIds([]);
+                                    }
+                                  }}
+                                  className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:border-[#4A90D9] text-xs font-bold text-[#0F172A] flex items-center justify-between sm:justify-start gap-1.5 transition-colors cursor-pointer"
+                                >
+                                  <UserCheck className="w-3.5 h-3.5 text-[#4A90D9]" />
+                                  <span>
+                                    {userRole === 'system_admin'
+                                      ? 'تعيين مهندس أو فريق...'
+                                      : 'تعيين مهندس أو فني...'}
+                                  </span>
+                                </button>
+
+                                {assignSearchOpen && (
+                                  <div className="absolute right-0 sm:left-0 sm:right-auto top-full mt-1.5 w-80 bg-white rounded-xl shadow-2xl border border-slate-200 p-3 z-50 space-y-2.5">
                             {userRole === 'system_admin' && (
                               <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 text-[11px] font-bold">
                                 <button
@@ -2034,6 +2165,9 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                     )}
                   </div>
                 </div>
+                    )}
+                  </div>
+                </div>
               </div>
 
               {/* Read-Only Team Member Notice */}
@@ -2073,10 +2207,13 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                 <div className="p-3.5 sm:border-b border-slate-100">
                   <span className="text-slate-500 block text-[11px] font-semibold">الأصل المرتبط</span>
                   <span className="font-bold text-[#0F172A] text-xs sm:text-sm block mt-0.5 truncate">
-                    {selectedTicket.asset?.display_name
-                      ? `${selectedTicket.asset.display_name} (${selectedTicket.asset.asset_tag})`
-                      : 'بدون أصل محدد'}
+                    {selectedTicket.asset?.display_name || 'بدون أصل محدد'}
                   </span>
+                  {selectedTicket.asset?.asset_tag && (
+                    <span className="text-[11px] text-blue-700 font-mono block mt-0.5 font-medium">
+                      الكود: {selectedTicket.asset.asset_tag}
+                    </span>
+                  )}
                 </div>
 
                 <div className="p-3.5 sm:border-l border-slate-100">
@@ -2358,15 +2495,33 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const linesCopy = [...partLines];
-                                  handleTransition('request_parts');
-                                  setPrintHighlightLines(linesCopy);
-                                  setShowPrintModal(true);
+                                  const mergedMap = new Map<string, number>();
+                                  partLines.forEach((p) => {
+                                    mergedMap.set(p.itemId, (mergedMap.get(p.itemId) || 0) + p.requestedQty);
+                                  });
+                                  if (requestPartItem) {
+                                    mergedMap.set(
+                                      requestPartItem,
+                                      (mergedMap.get(requestPartItem) || 0) + Math.max(1, requestPartQty)
+                                    );
+                                  }
+                                  const mergedLines = Array.from(mergedMap.entries()).map(([itemId, requestedQty]) => ({
+                                    itemId,
+                                    requestedQty,
+                                  }));
+                                  if (mergedLines.length === 0) return;
+
+                                  handleTransition('request_parts', mergedLines, () => {
+                                    setRequestPartItem('');
+                                    setRequestPartQty(1);
+                                    setPrintHighlightLines([]);
+                                    setShowPrintModal(true);
+                                  });
                                 }}
                                 className="mt-2 w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
                               >
                                 <Send className="w-4 h-4" />
-                                <span>إرسال طلب قطع الغيار للمدير للاعتماد (مع فتح استمارة A5 للطباعة)</span>
+                                <span>إرسال طلب قطع الغيار للمدير للاعتماد (مع فتح استمارة A4 للطباعة)</span>
                               </button>
                             </div>
                           )}
@@ -2462,7 +2617,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                               className="px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-bold flex items-center gap-1.5 transition-colors self-start sm:self-auto cursor-pointer"
                             >
                               <Printer className="w-3.5 h-3.5" />
-                              <span>طباعة استمارة الصرف (A5)</span>
+                              <span>طباعة استمارة الصرف (A4)</span>
                             </button>
                           </div>
 
@@ -2551,42 +2706,217 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                             className="px-3 py-1.5 rounded-lg bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold flex items-center gap-1.5 transition-colors self-start sm:self-auto cursor-pointer"
                           >
                             <Printer className="w-3.5 h-3.5" />
-                            <span>طباعة استمارة الطلب (A5)</span>
+                            <span>طباعة استمارة الطلب (A4)</span>
                           </button>
                         </div>
 
-                        <div className="space-y-2 pt-2 border-t border-amber-200/70">
-                          <span className="text-[11px] font-bold text-amber-900 block">
-                            القطع المطلوبة للصيانة من المخزون:
-                          </span>
-                          {selectedTicket.partRequests
-                            ?.filter((pr: any) => pr.status === 'pending')
-                            .map((pr: any) => (
-                              <div key={pr.id} className="space-y-1.5">
-                                {pr.lines?.map((line: any) => {
-                                  const invItem = inventoryItems.find((i) => i.id === line.inventory_item_id);
-                                  const available = (invItem?.balance?.onHand || 0) - (invItem?.balance?.reserved || 0);
+                        <div className="space-y-2.5 pt-2 border-t border-amber-200/70">
+                          <div className="flex items-center justify-between flex-wrap gap-1">
+                            <span className="text-[11px] font-bold text-amber-900 block">
+                              القطع المطلوبة للصيانة من المخزون ({pendingEditLines.length} أصناف):
+                            </span>
+                            {isAssignedTechnician && (
+                              <span className="text-[10px] font-semibold text-amber-800 bg-white/80 px-2 py-0.5 rounded-md border border-amber-200">
+                                متاح للتعديل والإضافة قبل اعتماد المدير
+                              </span>
+                            )}
+                          </div>
+
+                          {isAssignedTechnician ? (
+                            <div className="space-y-2.5">
+                              {/* Add new item to pending request */}
+                              <div className="flex flex-col sm:flex-row gap-2">
+                                <select
+                                  value={pendingAddItem}
+                                  onChange={(e) => setPendingAddItem(e.target.value)}
+                                  className="w-full flex-1 px-3 py-2 rounded-xl bg-white border border-amber-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#4A90D9]"
+                                >
+                                  <option value="">إضافة صنف جديد للطلب المعلق...</option>
+                                  {inventoryItems.map((item) => (
+                                    <option key={item.id} value={item.id}>
+                                      {item.name_ar} (المتاح: {(item.balance?.onHand || 0) - (item.balance?.reserved || 0)})
+                                    </option>
+                                  ))}
+                                </select>
+
+                                <div className="flex items-center gap-2">
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    value={pendingAddQty}
+                                    onFocus={(e) => e.target.select()}
+                                    onChange={(e) => setPendingAddQty(Math.max(1, Number(e.target.value)))}
+                                    className="w-20 px-3 py-2 rounded-xl bg-white border border-amber-200 text-xs text-center font-mono font-bold"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (!pendingAddItem) return;
+                                      const existingIdx = pendingEditLines.findIndex(
+                                        (p) => p.itemId === pendingAddItem
+                                      );
+                                      if (existingIdx !== -1) {
+                                        const copy = [...pendingEditLines];
+                                        copy[existingIdx] = {
+                                          ...copy[existingIdx],
+                                          requestedQty: copy[existingIdx].requestedQty + pendingAddQty,
+                                        };
+                                        setPendingEditLines(copy);
+                                      } else {
+                                        setPendingEditLines([
+                                          ...pendingEditLines,
+                                          { itemId: pendingAddItem, requestedQty: pendingAddQty },
+                                        ]);
+                                      }
+                                      setPendingAddItem('');
+                                      setPendingAddQty(1);
+                                    }}
+                                    className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-[#0F172A] text-white text-xs font-bold hover:bg-slate-800 transition-colors cursor-pointer"
+                                  >
+                                    إضافة
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* Editable list of pending items */}
+                              <div className="space-y-1.5">
+                                {pendingEditLines.map((pl, idx) => {
+                                  const invItem = inventoryItems.find((i) => i.id === pl.itemId);
+                                  const available =
+                                    (invItem?.balance?.onHand || 0) - (invItem?.balance?.reserved || 0);
                                   return (
                                     <div
-                                      key={line.id}
-                                      className="flex items-center justify-between p-2.5 rounded-lg bg-white border border-amber-200 text-xs"
+                                      key={`${pl.itemId}-${idx}`}
+                                      className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-white border border-amber-200 text-xs"
                                     >
-                                      <div>
-                                        <span className="font-bold text-[#0F172A] block">
+                                      <div className="min-w-0 flex-1">
+                                        <span className="font-bold text-[#0F172A] block truncate">
                                           {invItem?.name_ar || 'صنف غير محدد'}
                                         </span>
                                         <span className="text-[11px] text-slate-500 font-mono tabular-nums">
                                           الرصيد المتاح: {available} قطعة
                                         </span>
                                       </div>
-                                      <span className="font-mono tabular-nums font-bold text-blue-700">
-                                        المطلوب: {line.quantity_requested}
-                                      </span>
+
+                                      <div className="flex items-center gap-2 shrink-0">
+                                        <label className="text-[11px] text-slate-600 font-semibold">
+                                          الكمية:
+                                        </label>
+                                        <input
+                                          type="number"
+                                          min="1"
+                                          value={pl.requestedQty}
+                                          onChange={(e) => {
+                                            const val = Math.max(1, Number(e.target.value) || 1);
+                                            const copy = [...pendingEditLines];
+                                            copy[idx] = { ...copy[idx], requestedQty: val };
+                                            setPendingEditLines(copy);
+                                          }}
+                                          className="w-16 px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs text-center font-mono font-bold text-blue-700"
+                                        />
+                                        <button
+                                          type="button"
+                                          disabled={pendingEditLines.length <= 1}
+                                          onClick={() =>
+                                            setPendingEditLines(pendingEditLines.filter((_, i) => i !== idx))
+                                          }
+                                          className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                                          title={
+                                            pendingEditLines.length <= 1
+                                              ? 'يجب الإبقاء على صنف واحد على الأقل'
+                                              : 'إزالة الصنف من الطلب'
+                                          }
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
                                     </div>
                                   );
                                 })}
                               </div>
-                            ))}
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const mergedMap = new Map<string, number>();
+                                  pendingEditLines.forEach((p) => {
+                                    mergedMap.set(p.itemId, (mergedMap.get(p.itemId) || 0) + p.requestedQty);
+                                  });
+                                  if (pendingAddItem) {
+                                    mergedMap.set(
+                                      pendingAddItem,
+                                      (mergedMap.get(pendingAddItem) || 0) + Math.max(1, pendingAddQty)
+                                    );
+                                  }
+                                  const finalLines = Array.from(mergedMap.entries()).map(
+                                    ([itemId, requestedQty]) => ({ itemId, requestedQty })
+                                  );
+                                  if (finalLines.length === 0) return;
+
+                                  confirmDialog({
+                                    title: 'تأكيد تحديث طلب قطع الغيار',
+                                    message: `هل أنت متأكد من حفظ التعديلات على طلب قطع الغيار المعلق للتذكرة (${selectedTicket.ticket_number})؟ (${finalLines.length} أصناف)\nسينعكس التحديث مباشرة على طلب الاعتماد وتقرير الطباعة A4.`,
+                                    confirmText: 'نعم، حفظ التعديلات',
+                                    variant: 'warning',
+                                    onConfirm: () => {
+                                      setActionError(null);
+                                      setActionSuccess(null);
+                                      try {
+                                        const updated = db.updatePendingPartRequest(
+                                          selectedTicket.id,
+                                          finalLines
+                                        );
+                                        setSelectedTicket(updated);
+                                        setPendingAddItem('');
+                                        setPendingAddQty(1);
+                                        setPrintHighlightLines([]);
+                                        setActionSuccess('تم تحديث أصناف طلب قطع الغيار المعلق وانعكاسها على التقرير بنجاح!');
+                                        setTimeout(() => setActionSuccess(null), 3500);
+                                      } catch (err: any) {
+                                        setActionError(err.message || 'خطأ أثناء تعديل طلب قطع الغيار');
+                                      }
+                                    },
+                                  });
+                                }}
+                                className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                                <span>حفظ وتحديث أصناف الطلب المعلق</span>
+                              </button>
+                            </div>
+                          ) : (
+                            selectedTicket.partRequests
+                              ?.filter((pr: any) => pr.status === 'pending')
+                              .map((pr: any) => (
+                                <div key={pr.id} className="space-y-1.5">
+                                  {pr.lines?.map((line: any) => {
+                                    const invItem = inventoryItems.find(
+                                      (i) => i.id === line.inventory_item_id
+                                    );
+                                    const available =
+                                      (invItem?.balance?.onHand || 0) - (invItem?.balance?.reserved || 0);
+                                    return (
+                                      <div
+                                        key={line.id}
+                                        className="flex items-center justify-between p-2.5 rounded-lg bg-white border border-amber-200 text-xs"
+                                      >
+                                        <div>
+                                          <span className="font-bold text-[#0F172A] block">
+                                            {invItem?.name_ar || 'صنف غير محدد'}
+                                          </span>
+                                          <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+                                            الرصيد المتاح: {available} قطعة
+                                          </span>
+                                        </div>
+                                        <span className="font-mono tabular-nums font-bold text-blue-700">
+                                          المطلوب: {line.quantity_requested}
+                                        </span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              ))
+                          )}
                         </div>
                       </div>
                     ) : (
@@ -3193,52 +3523,101 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
                 <div>
                   <label className="text-xs font-bold text-[#0F172A] block mb-1">اسم صاحب البلاغ *</label>
                   {userRole === 'system_admin' || userRole === 'network_engineer' || userRole === 'support_engineer' ? (
-                    <div className="space-y-1.5">
-                      <div className="relative">
-                        <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5" />
-                        <input
-                          type="text"
-                          placeholder="بحث عن موظف بالاسم أو الرقم..."
-                          value={ownerSearchQuery}
-                          onChange={(e) => {
-                            const q = e.target.value;
-                            setOwnerSearchQuery(q);
-                            const matched = employees.filter(
-                              (emp) =>
-                                emp.full_name.toLowerCase().includes(q.toLowerCase()) ||
-                                emp.employee_code.toLowerCase().includes(q.toLowerCase())
-                            );
-                            if (matched.length > 0 && !matched.some((emp) => emp.id === ticketOwnerId)) {
-                              setTicketOwnerId(matched[0].id);
-                              setNewAssetId('');
-                            }
-                          }}
-                          className="w-full pr-8 pl-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs focus:ring-1 focus:ring-[#4A90D9] focus:outline-none"
-                        />
-                      </div>
-                      <select
-                        value={selectedOwner?.id || ticketOwnerId}
-                        onChange={(e) => {
-                          setTicketOwnerId(e.target.value);
-                          setNewAssetId('');
-                        }}
-                        className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-bold text-[#0F172A] focus:ring-2 focus:ring-[#4A90D9] focus:outline-none cursor-pointer"
-                      >
-                        {employees
-                          .filter(
-                            (emp) =>
-                              emp.full_name.toLowerCase().includes(ownerSearchQuery.toLowerCase()) ||
-                              emp.employee_code.toLowerCase().includes(ownerSearchQuery.toLowerCase())
-                          )
-                          .map((emp) => {
-                            const unit = orgUnits.find((u) => u.id === emp.organizational_unit_id);
-                            return (
-                              <option key={emp.id} value={emp.id}>
-                                {emp.full_name} {unit ? `(${unit.name})` : ''}
-                              </option>
-                            );
-                          })}
-                      </select>
+                    <div className="relative" ref={ownerDropdownRef}>
+                      {(() => {
+                        const activeOwner = selectedOwner || employees.find((e) => e.id === ticketOwnerId);
+                        const activeOwnerUnit = activeOwner
+                          ? orgUnits.find((u) => u.id === activeOwner.organizational_unit_id)
+                          : undefined;
+                        const filteredOwners = employees.filter((emp) => {
+                          const q = ownerSearchQuery.trim().toLowerCase();
+                          if (!q) return true;
+                          const unitName = orgUnits.find((u) => u.id === emp.organizational_unit_id)?.name || '';
+                          return (
+                            emp.full_name.toLowerCase().includes(q) ||
+                            (emp.employee_code || '').toLowerCase().includes(q) ||
+                            (emp.phone_number || '').toLowerCase().includes(q) ||
+                            unitName.toLowerCase().includes(q)
+                          );
+                        });
+
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setOwnerDropdownOpen((prev) => !prev)}
+                              className="w-full px-3 py-2.5 rounded-lg bg-white border border-slate-200 text-xs font-bold text-[#0F172A] flex items-center justify-between gap-2 text-right hover:border-blue-300 focus:ring-2 focus:ring-[#4A90D9] focus:outline-none cursor-pointer transition-all"
+                            >
+                              <span className="truncate">
+                                {activeOwner
+                                  ? `${activeOwner.full_name}${activeOwnerUnit ? ` (${activeOwnerUnit.name})` : ''}`
+                                  : '-- اختر صاحب البلاغ --'}
+                              </span>
+                              <ChevronDown
+                                className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                                  ownerDropdownOpen ? 'rotate-180' : ''
+                                }`}
+                              />
+                            </button>
+
+                            {ownerDropdownOpen && (
+                              <div className="absolute right-0 left-0 top-full mt-1 z-40 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden">
+                                <div className="p-2 border-b border-slate-100 bg-slate-50">
+                                  <div className="relative">
+                                    <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                    <input
+                                      type="text"
+                                      autoFocus
+                                      placeholder="ابحث بالاسم أو الكود أو الوحدة..."
+                                      value={ownerSearchQuery}
+                                      onChange={(e) => setOwnerSearchQuery(e.target.value)}
+                                      className="w-full pr-8 pl-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs focus:ring-1 focus:ring-[#4A90D9] focus:outline-none"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div className="max-h-48 overflow-y-auto divide-y divide-slate-50">
+                                  {filteredOwners.length === 0 ? (
+                                    <div className="px-3 py-3 text-center text-[11px] text-slate-400">
+                                      لا توجد نتائج مطابقة للبحث
+                                    </div>
+                                  ) : (
+                                    filteredOwners.map((emp) => {
+                                      const unit = orgUnits.find((u) => u.id === emp.organizational_unit_id);
+                                      const isSelected = (activeOwner?.id || ticketOwnerId) === emp.id;
+                                      return (
+                                        <button
+                                          key={emp.id}
+                                          type="button"
+                                          onClick={() => {
+                                            setTicketOwnerId(emp.id);
+                                            setNewAssetId('');
+                                            setOwnerDropdownOpen(false);
+                                            setOwnerSearchQuery('');
+                                          }}
+                                          className={`w-full text-right px-3 py-2 text-xs hover:bg-blue-50/70 transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                                            isSelected ? 'bg-blue-50 text-[#4A90D9] font-bold' : 'text-[#0F172A]'
+                                          }`}
+                                        >
+                                          <span className="truncate">
+                                            {emp.full_name}
+                                            {emp.employee_code ? ` (${emp.employee_code})` : ''}
+                                          </span>
+                                          {unit && (
+                                            <span className="text-[10px] text-slate-400 shrink-0 truncate max-w-[120px]">
+                                              {unit.name}
+                                            </span>
+                                          )}
+                                        </button>
+                                      );
+                                    })
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
                   ) : (
                     <div>
@@ -3476,7 +3855,7 @@ export const TicketsView: React.FC<TicketsViewProps> = () => {
         </div>
       )}
 
-      {/* Printable Parts Request Modal (A5 Portrait PDF & High-Res JPG Export) */}
+      {/* Printable Parts Request Modal (A4 Portrait PDF & High-Res JPG Export) */}
       <PrintablePartsRequestModal
         isOpen={showPrintModal}
         onClose={() => setShowPrintModal(false)}

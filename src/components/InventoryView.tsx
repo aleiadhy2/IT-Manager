@@ -205,30 +205,54 @@ export const InventoryView: React.FC = () => {
   }, []);
 
   const handleApproveInvoice = (inv: InventorySupplyInvoice) => {
-    try {
-      db.updateSupplyInvoiceStatus(inv.id, 'معتمدة');
-      setTick((t) => t + 1);
-    } catch (e: any) {
-      console.error('Error approving invoice:', e);
-    }
+    confirmDialog({
+      title: 'تأكيد اعتماد فاتورة التوريد',
+      message: `هل أنت متأكد من اعتماد فاتورة التوريد رقم "${inv.invoice_number}" للمورد "${inv.supplier}"؟\nسيتم ترحيل كمياتها إلى أرصدة المخزون فوراً.`,
+      confirmText: 'نعم، اعتماد الفاتورة',
+      variant: 'success',
+      onConfirm: () => {
+        try {
+          db.updateSupplyInvoiceStatus(inv.id, 'معتمدة');
+          setTick((t) => t + 1);
+        } catch (e: any) {
+          console.error('Error approving invoice:', e);
+        }
+      },
+    });
   };
 
   const handleCancelInvoice = (inv: InventorySupplyInvoice) => {
-    try {
-      db.updateSupplyInvoiceStatus(inv.id, 'ملغية');
-      setTick((t) => t + 1);
-    } catch (e: any) {
-      console.error('Error canceling invoice:', e);
-    }
+    confirmDialog({
+      title: 'تأكيد إلغاء فاتورة التوريد',
+      message: `هل أنت متأكد من إلغاء فاتورة التوريد رقم "${inv.invoice_number}" للمورد "${inv.supplier}"؟`,
+      confirmText: 'نعم، إلغاء الفاتورة',
+      variant: 'danger',
+      onConfirm: () => {
+        try {
+          db.updateSupplyInvoiceStatus(inv.id, 'ملغية');
+          setTick((t) => t + 1);
+        } catch (e: any) {
+          console.error('Error canceling invoice:', e);
+        }
+      },
+    });
   };
 
   const handleRevertInvoice = (inv: InventorySupplyInvoice) => {
-    try {
-      db.updateSupplyInvoiceStatus(inv.id, 'إدخال أولي');
-      setTick((t) => t + 1);
-    } catch (e: any) {
-      console.error('Error reverting invoice status:', e);
-    }
+    confirmDialog({
+      title: 'تأكيد إرجاع حالة الفاتورة',
+      message: `هل تريد إرجاع حالة فاتورة التوريد رقم "${inv.invoice_number}" إلى "إدخال أولي"؟`,
+      confirmText: 'نعم، إرجاع الحالة',
+      variant: 'warning',
+      onConfirm: () => {
+        try {
+          db.updateSupplyInvoiceStatus(inv.id, 'إدخال أولي');
+          setTick((t) => t + 1);
+        } catch (e: any) {
+          console.error('Error reverting invoice status:', e);
+        }
+      },
+    });
   };
 
   const handleDeleteInvoice = (inv: InventorySupplyInvoice) => {
@@ -298,28 +322,43 @@ export const InventoryView: React.FC = () => {
     e.preventDefault();
     if (!newItemName.trim()) return;
 
-    try {
-      db.saveInventoryItem(
-        {
-          id: editingItem ? editingItem.id : undefined,
-          name_ar: newItemName.trim(),
-          sku: newItemSku.trim() || `SKU-${Date.now().toString().slice(-6)}`,
-          category_id: newItemCategory || categories[0]?.id || 'cat-001',
-          tracking_mode: newItemMode,
-          minimum_stock: newItemMinStock,
-          manufacturer: newItemManufacturer.trim() || null,
-        },
-        editingItem ? 0 : newItemInitialQty,
-        newItemMode === 'license' ? { total_seats: licenseSeats } : undefined
-      );
-      setShowAddItemModal(false);
-      setEditingItem(null);
-      setNewItemName('');
-      setNewItemSku('');
-      setNewItemManufacturer('');
-    } catch (err: any) {
-      alert(err.message || 'خطأ أثناء إضافة الصنف للمخزون');
+    const saveItemRecord = () => {
+      try {
+        db.saveInventoryItem(
+          {
+            id: editingItem ? editingItem.id : undefined,
+            name_ar: newItemName.trim(),
+            sku: newItemSku.trim() || `SKU-${Date.now().toString().slice(-6)}`,
+            category_id: newItemCategory || categories[0]?.id || 'cat-001',
+            tracking_mode: newItemMode,
+            minimum_stock: newItemMinStock,
+            manufacturer: newItemManufacturer.trim() || null,
+          },
+          editingItem ? 0 : newItemInitialQty,
+          newItemMode === 'license' ? { total_seats: licenseSeats } : undefined
+        );
+        setShowAddItemModal(false);
+        setEditingItem(null);
+        setNewItemName('');
+        setNewItemSku('');
+        setNewItemManufacturer('');
+      } catch (err: any) {
+        alert(err.message || 'خطأ أثناء إضافة الصنف للمخزون');
+      }
+    };
+
+    if (editingItem) {
+      confirmDialog({
+        title: 'تأكيد تعديل الصنف المخزني',
+        message: `هل أنت متأكد من حفظ التعديلات على الصنف "${newItemName.trim()}"؟`,
+        confirmText: 'نعم، حفظ التعديلات',
+        variant: 'warning',
+        onConfirm: saveItemRecord,
+      });
+      return;
     }
+
+    saveItemRecord();
   };
 
   const handleRecordTransaction = (e: React.FormEvent) => {
@@ -360,31 +399,46 @@ export const InventoryView: React.FC = () => {
       return;
     }
 
-    try {
-      db.saveSupplyInvoice(
-        {
-          id: editingInvoice ? editingInvoice.id : undefined,
-          invoice_number: invNumber.trim(),
-          invoice_date: new Date(invDate).getTime(),
-          supplier: invSupplier.trim() || 'مورد عام',
-          paid_amount: invPaid,
-          total_amount: invTotal || invLines.reduce((sum, l) => sum + (Number(l.unit_price) || 0) * (Number(l.quantity) || 0), 0),
-          approved_quote_price: invApprovedQuotePrice,
-          currency: invCurrency,
-          responsible_employee_id: invEmployeeId,
-          status: invStatus,
-          official_request_id: invOfficialRequestId || null,
-          notes: invNotes.trim() || null,
-        },
-        invLines
-      );
+    const saveInvoiceRecord = () => {
+      try {
+        db.saveSupplyInvoice(
+          {
+            id: editingInvoice ? editingInvoice.id : undefined,
+            invoice_number: invNumber.trim(),
+            invoice_date: new Date(invDate).getTime(),
+            supplier: invSupplier.trim() || 'مورد عام',
+            paid_amount: invPaid,
+            total_amount: invTotal || invLines.reduce((sum, l) => sum + (Number(l.unit_price) || 0) * (Number(l.quantity) || 0), 0),
+            approved_quote_price: invApprovedQuotePrice,
+            currency: invCurrency,
+            responsible_employee_id: invEmployeeId,
+            status: invStatus,
+            official_request_id: invOfficialRequestId || null,
+            notes: invNotes.trim() || null,
+          },
+          invLines
+        );
 
-      setShowSupplyInvoiceModal(false);
-      resetInvoiceForm();
-      alert('تم حفظ الفاتورة بحالة (إدخال أولي) بنجاح. يلزم اعتمادها من مدير النظام لتوريد الأصناف للمخزون.');
-    } catch (err: any) {
-      alert(err.message || 'خطأ أثناء تسجيل فاتورة التوريد');
+        setShowSupplyInvoiceModal(false);
+        resetInvoiceForm();
+        alert('تم حفظ الفاتورة بحالة (إدخال أولي) بنجاح. يلزم اعتمادها من مدير النظام لتوريد الأصناف للمخزون.');
+      } catch (err: any) {
+        alert(err.message || 'خطأ أثناء تسجيل فاتورة التوريد');
+      }
+    };
+
+    if (editingInvoice) {
+      confirmDialog({
+        title: 'تأكيد تعديل فاتورة التوريد',
+        message: `هل أنت متأكد من حفظ التعديلات على فاتورة التوريد رقم "${invNumber.trim()}"؟`,
+        confirmText: 'نعم، حفظ التعديلات',
+        variant: 'warning',
+        onConfirm: saveInvoiceRecord,
+      });
+      return;
     }
+
+    saveInvoiceRecord();
   };
 
   interface InventoryCardConfig {

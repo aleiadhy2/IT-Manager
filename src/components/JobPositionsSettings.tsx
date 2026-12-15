@@ -61,19 +61,27 @@ export const JobPositionsSettings: React.FC = () => {
     e.preventDefault();
     if (!editingJob || !jobName.trim()) return;
 
-    try {
-      db.saveJobPosition({
-        id: editingJob.id,
-        name: jobName.trim(),
-        job_type: jobType,
-        is_department_specific: !!jobUnitId,
-        organizational_unit_id: jobUnitId || null,
-      });
-      setEditingJob(null);
-      showToast('success', 'تم تحديث بيانات المسمى الوظيفي بنجاح.');
-    } catch (err: any) {
-      showToast('error', err?.message || 'خطأ أثناء تعديل المسمى الوظيفي');
-    }
+    confirmDialog({
+      title: 'تأكيد تعديل المسمى الوظيفي',
+      message: `هل أنت متأكد من حفظ التعديلات على المسمى الوظيفي "${jobName.trim()}"؟`,
+      confirmText: 'نعم، حفظ التعديلات',
+      variant: 'warning',
+      onConfirm: () => {
+        try {
+          db.saveJobPosition({
+            id: editingJob.id,
+            name: jobName.trim(),
+            job_type: jobType,
+            is_department_specific: !!jobUnitId,
+            organizational_unit_id: jobUnitId || null,
+          });
+          setEditingJob(null);
+          showToast('success', 'تم تحديث بيانات المسمى الوظيفي بنجاح.');
+        } catch (err: any) {
+          showToast('error', err?.message || 'خطأ أثناء تعديل المسمى الوظيفي');
+        }
+      },
+    });
   };
 
   const handleDeleteJob = (id: string) => {

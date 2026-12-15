@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Server,
   Plus,
@@ -20,6 +20,7 @@ import {
   Trash2,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Layers,
   ArrowUpRight,
 } from 'lucide-react';
@@ -36,10 +37,23 @@ export const AssetsView: React.FC<AssetsViewProps> = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingAsset, setEditingAsset] = useState<Asset | null>(null);
+  const [empDropdownOpen, setEmpDropdownOpen] = useState(false);
+  const [empSearchQuery, setEmpSearchQuery] = useState('');
+  const empDropdownRef = useRef<HTMLDivElement>(null);
   const [viewDetailsAsset, setViewDetailsAsset] = useState<
     (Asset & { assetType?: any; employee?: any; unit?: any }) | null
   >(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (empDropdownRef.current && !empDropdownRef.current.contains(event.target as Node)) {
+        setEmpDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const scrollToCard = (index: number) => {
     if (!scrollContainerRef.current) return;
@@ -144,11 +158,13 @@ export const AssetsView: React.FC<AssetsViewProps> = () => {
       display_name: '',
       serial_number: '',
       assigned_employee_id: '',
-      organizational_unit_id: orgUnits[0]?.id || '',
+      organizational_unit_id: '',
       asset_status: 'excellent',
       notes: '',
       dynamic_values: {},
     });
+    setEmpSearchQuery('');
+    setEmpDropdownOpen(false);
     setEditingAsset(null);
     setShowAddModal(true);
   };
@@ -158,17 +174,24 @@ export const AssetsView: React.FC<AssetsViewProps> = () => {
       alert('ليس لديك صلاحية لتعديل هذا الأصل التقني');
       return;
     }
+    const assignedEmp = asset.assigned_employee_id
+      ? employees.find((emp) => emp.id === asset.assigned_employee_id)
+      : undefined;
     setFormData({
       asset_type_id: asset.asset_type_id,
       asset_tag: asset.asset_tag,
       display_name: asset.display_name,
       serial_number: asset.serial_number || '',
       assigned_employee_id: asset.assigned_employee_id || '',
-      organizational_unit_id: asset.organizational_unit_id || '',
+      organizational_unit_id: assignedEmp
+        ? assignedEmp.organizational_unit_id || ''
+        : asset.organizational_unit_id || '',
       asset_status: asset.asset_status,
       notes: asset.notes || '',
       dynamic_values: { ...(asset.dynamic_values || {}) },
     });
+    setEmpSearchQuery('');
+    setEmpDropdownOpen(false);
     setEditingAsset(asset);
     setShowAddModal(true);
   };
@@ -189,24 +212,39 @@ export const AssetsView: React.FC<AssetsViewProps> = () => {
       }
     }
 
-    try {
-      db.saveAsset({
-        id: editingAsset ? editingAsset.id : undefined,
-        asset_type_id: formData.asset_type_id,
-        asset_tag: formData.asset_tag,
-        display_name: formData.display_name,
-        serial_number: formData.serial_number || null,
-        assigned_employee_id: formData.assigned_employee_id || null,
-        organizational_unit_id: formData.organizational_unit_id || null,
-        asset_status: formData.asset_status,
-        notes: formData.notes || null,
-        dynamic_values: formData.dynamic_values,
+    const saveAssetRecord = () => {
+      try {
+        db.saveAsset({
+          id: editingAsset ? editingAsset.id : undefined,
+          asset_type_id: formData.asset_type_id,
+          asset_tag: formData.asset_tag,
+          display_name: formData.display_name,
+          serial_number: formData.serial_number || null,
+          assigned_employee_id: formData.assigned_employee_id || null,
+          organizational_unit_id: formData.organizational_unit_id || null,
+          asset_status: formData.asset_status,
+          notes: formData.notes || null,
+          dynamic_values: formData.dynamic_values,
+        });
+        setShowAddModal(false);
+        setEditingAsset(null);
+      } catch (err: any) {
+        alert(err.message || 'حدث خطأ أثناء حفظ الأصل التقني');
+      }
+    };
+
+    if (editingAsset) {
+      confirmDialog({
+        title: 'تأكيد تعديل بيانات الأصل',
+        message: `هل أنت متأكد من حفظ التعديلات على الأصل "${formData.display_name}" (${formData.asset_tag})؟`,
+        confirmText: 'نعم، حفظ التعديلات',
+        variant: 'warning',
+        onConfirm: saveAssetRecord,
       });
-      setShowAddModal(false);
-      setEditingAsset(null);
-    } catch (err: any) {
-      alert(err.message || 'حدث خطأ أثناء حفظ الأصل التقني');
+      return;
     }
+
+    saveAssetRecord();
   };
 
   const handleDeleteAsset = () => {
@@ -802,38 +840,131 @@ export const AssetsView: React.FC<AssetsViewProps> = () => {
                 </select>
               </div>
 
-              {/* Assigned Employee */}
-              <div>
+              {/* Assigned Employee (Searchable Dropdown) */}
+              <div className="relative" ref={empDropdownRef}>
                 <label className="text-xs font-bold text-[#1A1A2E] block mb-1">الموظف المعين له</label>
-                <select
-                  value={formData.assigned_employee_id}
-                  onChange={(e) => setFormData({ ...formData, assigned_employee_id: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs"
-                >
-                  <option value="">-- غير مخصص (عهدة المستودع) --</option>
-                  {employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.full_name} ({emp.employee_code})
-                    </option>
-                  ))}
-                </select>
+                {(() => {
+                  const selectedEmp = employees.find((emp) => emp.id === formData.assigned_employee_id);
+                  const filteredEmployees = employees.filter((emp) => {
+                    const q = empSearchQuery.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      emp.full_name.toLowerCase().includes(q) ||
+                      (emp.employee_code || '').toLowerCase().includes(q) ||
+                      (emp.phone_number || '').toLowerCase().includes(q)
+                    );
+                  });
+
+                  const handleSelectEmployee = (empId: string) => {
+                    const emp = employees.find((item) => item.id === empId);
+                    setFormData({
+                      ...formData,
+                      assigned_employee_id: empId,
+                      organizational_unit_id: emp ? emp.organizational_unit_id || '' : '',
+                    });
+                    setEmpDropdownOpen(false);
+                    setEmpSearchQuery('');
+                  };
+
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setEmpDropdownOpen((prev) => !prev)}
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs flex items-center justify-between gap-2 text-right hover:border-blue-300 focus:outline-none focus:ring-2 focus:ring-[#4A90D9]/30 transition-all cursor-pointer"
+                      >
+                        <span className="truncate font-medium text-[#1A1A2E]">
+                          {selectedEmp
+                            ? `${selectedEmp.full_name} (${selectedEmp.employee_code})`
+                            : '-- غير مخصص (عهدة المستودع) --'}
+                        </span>
+                        <ChevronDown
+                          className={`w-4 h-4 text-gray-400 shrink-0 transition-transform ${
+                            empDropdownOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+
+                      {empDropdownOpen && (
+                        <div className="absolute right-0 left-0 top-full mt-1 z-40 bg-white border border-gray-200 rounded-xl shadow-xl overflow-hidden">
+                          <div className="p-2 border-b border-gray-100 bg-gray-50/70">
+                            <div className="relative">
+                              <Search className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                              <input
+                                type="text"
+                                autoFocus
+                                value={empSearchQuery}
+                                onChange={(e) => setEmpSearchQuery(e.target.value)}
+                                placeholder="ابحث باسم الموظف أو الكود..."
+                                className="w-full pr-8 pl-2.5 py-1.5 rounded-lg bg-white border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#4A90D9]/30"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="max-h-48 overflow-y-auto divide-y divide-gray-50">
+                            <button
+                              type="button"
+                              onClick={() => handleSelectEmployee('')}
+                              className={`w-full text-right px-3 py-2 text-xs hover:bg-blue-50/70 transition-colors cursor-pointer ${
+                                !formData.assigned_employee_id
+                                  ? 'bg-blue-50 text-[#4A90D9] font-bold'
+                                  : 'text-gray-600'
+                              }`}
+                            >
+                              -- غير مخصص (عهدة المستودع) --
+                            </button>
+
+                            {filteredEmployees.length === 0 ? (
+                              <div className="px-3 py-3 text-center text-[11px] text-gray-400">
+                                لا توجد نتائج مطابقة للبحث
+                              </div>
+                            ) : (
+                              filteredEmployees.map((emp) => {
+                                const unitName = orgUnits.find((u) => u.id === emp.organizational_unit_id)?.name;
+                                const isSelected = formData.assigned_employee_id === emp.id;
+                                return (
+                                  <button
+                                    key={emp.id}
+                                    type="button"
+                                    onClick={() => handleSelectEmployee(emp.id)}
+                                    className={`w-full text-right px-3 py-2 text-xs hover:bg-blue-50/70 transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                                      isSelected ? 'bg-blue-50 text-[#4A90D9] font-bold' : 'text-[#1A1A2E]'
+                                    }`}
+                                  >
+                                    <span className="truncate">
+                                      {emp.full_name} ({emp.employee_code})
+                                    </span>
+                                    {unitName && (
+                                      <span className="text-[10px] text-gray-400 shrink-0 truncate max-w-[110px]">
+                                        {unitName}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
 
-              {/* Organizational Unit */}
+              {/* Organizational Unit (Read-Only, auto-filled from selected employee) */}
               <div>
-                <label className="text-xs font-bold text-[#1A1A2E] block mb-1">الوحدة التنظيمية التابع لها</label>
-                <select
-                  value={formData.organizational_unit_id}
-                  onChange={(e) => setFormData({ ...formData, organizational_unit_id: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs"
-                >
-                  <option value="">-- عهدة عامة --</option>
-                  {orgUnits.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name}
-                    </option>
-                  ))}
-                </select>
+                <label className="text-xs font-bold text-[#1A1A2E] block mb-1">
+                  الوحدة التنظيمية التابع لها
+                </label>
+                <div className="w-full px-3 py-2 rounded-xl bg-gray-100/80 border border-gray-200 text-xs text-gray-700 font-semibold flex items-center gap-2 select-none">
+                  <Building className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                  <span className="truncate">
+                    {formData.assigned_employee_id
+                      ? orgUnits.find((u) => u.id === formData.organizational_unit_id)?.name ||
+                        'غير محددة في ملف الموظف'
+                      : '-- عهدة عامة (تُحدد تلقائياً عند اختيار الموظف) --'}
+                  </span>
+                </div>
               </div>
 
               {/* --- DYNAMIC FORM ENGINE SECTION --- */}

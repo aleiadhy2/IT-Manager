@@ -30,8 +30,10 @@ import { JobPositionsSettings } from './JobPositionsSettings';
 import { ItemCatalogSettings } from './ItemCatalogSettings';
 import { db } from '../data/localDb';
 import { syncUserDataToFirestore, pullServerDataToLocal, UserDataSyncResult } from '../services/firestoreSync';
+import { useConfirm } from '../context/ConfirmContext';
 
 export const SettingsView: React.FC = () => {
+  const { confirmDialog } = useConfirm();
   const currentUser = db.getCurrentUser();
   const [activeSubTab, setActiveSubTab] = useState<'forms' | 'org_structure' | 'job_positions' | 'item_catalog' | 'system' | 'database'>('forms');
   const [backupSuccess, setBackupSuccess] = useState(false);
@@ -42,60 +44,76 @@ export const SettingsView: React.FC = () => {
   const [isPulling, setIsPulling] = useState(false);
   const [migrationStatus, setMigrationStatus] = useState<{ success: boolean; message: string } | null>(null);
 
-  const handlePullFromFirestore = async () => {
-    setIsPulling(true);
-    setMigrationStatus(null);
-    try {
-      const pullPromise = pullServerDataToLocal();
-      const timeoutPromise = new Promise<any>((_, reject) =>
-        setTimeout(() => reject(new Error('استغرقت العملية وقتاً أطول من المتوقع (مهلة الاتصال)')), 20000)
-      );
-      const res = await Promise.race([pullPromise, timeoutPromise]);
-      if (res.success) {
-        setMigrationStatus({
-          success: true,
-          message: `تم بنجاح سحب وتحديث بياناتك (${res.totalDocuments} سجل بيانات عبر ${res.totalCollections} جدول) من Cloud Firestore إلى قاعدة البيانات المحلية!`,
-        });
-      } else {
-        setMigrationStatus({
-          success: false,
-          message: res.error || 'حدث خطأ أثناء سحب البيانات من السيرفر',
-        });
-      }
-    } catch (err: any) {
-      setMigrationStatus({
-        success: false,
-        message: err.message || 'فشل الاتصال بقاعدة بيانات Firestore السحابية',
-      });
-    } finally {
-      setIsPulling(false);
-    }
+  const handlePullFromFirestore = () => {
+    confirmDialog({
+      title: 'تأكيد سحب البيانات من السيرفر',
+      message: 'سيتم سحب وتحديث البيانات من السيرفر السحابي إلى قاعدة البيانات المحلية. هل تريد المتابعة؟',
+      confirmText: 'نعم، سحب البيانات',
+      variant: 'warning',
+      onConfirm: async () => {
+        setIsPulling(true);
+        setMigrationStatus(null);
+        try {
+          const pullPromise = pullServerDataToLocal();
+          const timeoutPromise = new Promise<any>((_, reject) =>
+            setTimeout(() => reject(new Error('استغرقت العملية وقتاً أطول من المتوقع (مهلة الاتصال)')), 20000)
+          );
+          const res = await Promise.race([pullPromise, timeoutPromise]);
+          if (res.success) {
+            setMigrationStatus({
+              success: true,
+              message: `تم بنجاح سحب وتحديث بياناتك (${res.totalDocuments} سجل بيانات عبر ${res.totalCollections} جدول) من Cloud Firestore إلى قاعدة البيانات المحلية!`,
+            });
+          } else {
+            setMigrationStatus({
+              success: false,
+              message: res.error || 'حدث خطأ أثناء سحب البيانات من السيرفر',
+            });
+          }
+        } catch (err: any) {
+          setMigrationStatus({
+            success: false,
+            message: err.message || 'فشل الاتصال بقاعدة بيانات Firestore السحابية',
+          });
+        } finally {
+          setIsPulling(false);
+        }
+      },
+    });
   };
 
-  const handleMigrateToFirestore = async () => {
-    setIsMigrating(true);
-    setMigrationStatus(null);
-    try {
-      const res = await syncUserDataToFirestore();
-      if (res.success) {
-        setMigrationStatus({
-          success: true,
-          message: `تم بنجاح ترحيل ومزامنة بياناتك الخاصة (${res.totalDocuments} سجل بيانات) إلى Cloud Firestore بصلاحية (${res.userRoleLabel}) بدون المساس بهيكل الجداول!`,
-        });
-      } else {
-        setMigrationStatus({
-          success: false,
-          message: res.error || 'حدث خطأ أثناء ترحيل البيانات إلى Firestore',
-        });
-      }
-    } catch (err: any) {
-      setMigrationStatus({
-        success: false,
-        message: err.message || 'فشل الاتصال بقاعدة بيانات Firestore',
-      });
-    } finally {
-      setIsMigrating(false);
-    }
+  const handleMigrateToFirestore = () => {
+    confirmDialog({
+      title: 'تأكيد رفع ومزامنة البيانات',
+      message: 'هل أنت متأكد من رفع ومزامنة بياناتك المحلية إلى السيرفر السحابي الآن؟',
+      confirmText: 'نعم، رفع ومزامنة',
+      variant: 'info',
+      onConfirm: async () => {
+        setIsMigrating(true);
+        setMigrationStatus(null);
+        try {
+          const res = await syncUserDataToFirestore();
+          if (res.success) {
+            setMigrationStatus({
+              success: true,
+              message: `تم بنجاح ترحيل ومزامنة بياناتك الخاصة (${res.totalDocuments} سجل بيانات) إلى Cloud Firestore بصلاحية (${res.userRoleLabel}) بدون المساس بهيكل الجداول!`,
+            });
+          } else {
+            setMigrationStatus({
+              success: false,
+              message: res.error || 'حدث خطأ أثناء ترحيل البيانات إلى Firestore',
+            });
+          }
+        } catch (err: any) {
+          setMigrationStatus({
+            success: false,
+            message: err.message || 'فشل الاتصال بقاعدة بيانات Firestore',
+          });
+        } finally {
+          setIsMigrating(false);
+        }
+      },
+    });
   };
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);

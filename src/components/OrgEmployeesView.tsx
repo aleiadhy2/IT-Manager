@@ -171,62 +171,77 @@ export const OrgEmployeesView: React.FC = () => {
       return;
     }
 
+    if (editingEmployee) {
+      confirmDialog({
+        title: 'تأكيد تعديل بيانات الموظف',
+        message: `هل أنت متأكد من حفظ التعديلات على بيانات وصلاحيات الموظف "${empName.trim()}"؟${
+          generateNewPin ? '\n(سيتم أيضاً إعادة توليد رمز تحقق OTP جديد)' : ''
+        }`,
+        confirmText: 'نعم، حفظ التعديلات',
+        variant: 'warning',
+        onConfirm: () => {
+          try {
+            db.saveEmployee(
+              {
+                id: editingEmployee.id,
+                employee_code: empCode.trim() || editingEmployee.employee_code,
+                full_name: empName.trim(),
+                phone_number: empPhone.trim(),
+                organizational_unit_id: empUnitId || orgUnits[0]?.id || '',
+                job_position_id: empJobId || jobPositions[0]?.id || '',
+                allow_app_login: allowAppLogin,
+              },
+              empRole,
+              {
+                can_create_assets: canCreateAssets,
+                can_edit_existing_assets: canEditExistingAssets,
+                allow_app_login: allowAppLogin,
+              }
+            );
+
+            if (generateNewPin) {
+              const newPin = db.resetEmployeePin(editingEmployee.id);
+              setProvisionedCodeModal({ name: empName, code: newPin });
+            }
+
+            setShowAddEmpModal(false);
+            setEditingEmployee(null);
+            setGenerateNewPin(false);
+            showToast('success', `تم تحديث بيانات الموظف "${empName.trim()}" بنجاح.`);
+          } catch (err: any) {
+            setModalError(err?.message || 'حدث خطأ أثناء حفظ بيانات الموظف');
+          }
+        },
+      });
+      return;
+    }
+
     try {
-      if (editingEmployee) {
-        db.saveEmployee(
-          {
-            id: editingEmployee.id,
-            employee_code: empCode.trim() || editingEmployee.employee_code,
-            full_name: empName.trim(),
-            phone_number: empPhone.trim(),
-            organizational_unit_id: empUnitId || orgUnits[0]?.id || '',
-            job_position_id: empJobId || jobPositions[0]?.id || '',
-            allow_app_login: allowAppLogin,
-          },
-          empRole,
-          {
-            can_create_assets: canCreateAssets,
-            can_edit_existing_assets: canEditExistingAssets,
-            allow_app_login: allowAppLogin,
-          }
-        );
-
-        if (generateNewPin) {
-          const newPin = db.resetEmployeePin(editingEmployee.id);
-          setProvisionedCodeModal({ name: empName, code: newPin });
+      const result = db.saveEmployee(
+        {
+          employee_code: empCode.trim() || `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
+          full_name: empName.trim(),
+          phone_number: empPhone.trim(),
+          organizational_unit_id: empUnitId || orgUnits[0]?.id || '',
+          job_position_id: empJobId || jobPositions[0]?.id || '',
+          allow_app_login: allowAppLogin,
+        },
+        empRole,
+        {
+          can_create_assets: canCreateAssets,
+          can_edit_existing_assets: canEditExistingAssets,
+          allow_app_login: allowAppLogin,
         }
-
-        setShowAddEmpModal(false);
-        setEditingEmployee(null);
-        setGenerateNewPin(false);
-        showToast('success', `تم تحديث بيانات الموظف "${empName.trim()}" بنجاح.`);
-      } else {
-        const result = db.saveEmployee(
-          {
-            employee_code: empCode.trim() || `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
-            full_name: empName.trim(),
-            phone_number: empPhone.trim(),
-            organizational_unit_id: empUnitId || orgUnits[0]?.id || '',
-            job_position_id: empJobId || jobPositions[0]?.id || '',
-            allow_app_login: allowAppLogin,
-          },
-          empRole,
-          {
-            can_create_assets: canCreateAssets,
-            can_edit_existing_assets: canEditExistingAssets,
-            allow_app_login: allowAppLogin,
-          }
-        );
-        setShowAddEmpModal(false);
-        setEmpName('');
-        setEmpPhone('');
-        setEmpCode('');
-        setCanCreateAssets(false);
-        setCanEditExistingAssets(false);
-        setAllowAppLogin(true);
-        setProvisionedCodeModal({ name: result.employee.full_name, code: result.setupCode });
-        showToast('success', `تم تسجيل الموظف "${result.employee.full_name}" بنجاح.`);
-      }
+      );
+      setShowAddEmpModal(false);
+      setEmpName('');
+      setEmpPhone('');
+      setEmpCode('');
+      setCanCreateAssets(false);
+      setCanEditExistingAssets(false);
+      setAllowAppLogin(true);
+      setProvisionedCodeModal({ name: result.employee.full_name, code: result.setupCode });
+      showToast('success', `تم تسجيل الموظف "${result.employee.full_name}" بنجاح.`);
     } catch (err: any) {
       setModalError(err?.message || 'حدث خطأ أثناء حفظ بيانات الموظف');
     }

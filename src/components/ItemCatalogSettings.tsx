@@ -46,24 +46,39 @@ export const ItemCatalogSettings: React.FC = () => {
     e.preventDefault();
     if (!name.trim()) return;
 
-    try {
-      db.saveItemCatalog({
-        id: editingItem ? editingItem.id : undefined,
-        name: name.trim(),
-        item_type: itemType,
-        notes: notes.trim() || null,
-        is_active: isActive,
-      });
+    const saveItem = () => {
+      try {
+        db.saveItemCatalog({
+          id: editingItem ? editingItem.id : undefined,
+          name: name.trim(),
+          item_type: itemType,
+          notes: notes.trim() || null,
+          is_active: isActive,
+        });
 
-      setShowModal(false);
-      setEditingItem(null);
-      setName('');
-      setNotes('');
-      setItemType('قطع غيار');
-      setIsActive(true);
-    } catch (err: any) {
-      alert(err.message || 'خطأ أثناء حفظ القطعة الأساسية');
+        setShowModal(false);
+        setEditingItem(null);
+        setName('');
+        setNotes('');
+        setItemType('قطع غيار');
+        setIsActive(true);
+      } catch (err: any) {
+        alert(err.message || 'خطأ أثناء حفظ القطعة الأساسية');
+      }
+    };
+
+    if (editingItem) {
+      confirmDialog({
+        title: 'تأكيد تعديل بيانات القطعة',
+        message: `هل أنت متأكد من حفظ التعديلات على "${name.trim()}"؟`,
+        confirmText: 'نعم، حفظ التعديلات',
+        variant: 'warning',
+        onConfirm: saveItem,
+      });
+      return;
     }
+
+    saveItem();
   };
 
   const openEdit = (item: ItemCatalog) => {

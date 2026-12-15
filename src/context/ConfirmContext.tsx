@@ -1,12 +1,14 @@
 import React, { createContext, useContext, useState, ReactNode } from 'react';
-import { ConfirmModal } from '../components/ConfirmModal';
+import { ConfirmModal, ConfirmDialogVariant } from '../components/ConfirmModal';
 
 export interface ConfirmDialogOptions {
   title?: string;
+  subtitle?: string;
   message: string;
   confirmText?: string;
   cancelText?: string;
   isDanger?: boolean;
+  variant?: ConfirmDialogVariant;
   onConfirm: () => void;
 }
 
@@ -37,10 +39,11 @@ export const ConfirmProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const handleConfirm = () => {
-    if (dialogState.options?.onConfirm) {
-      dialogState.options.onConfirm();
-    }
+    const callback = dialogState.options?.onConfirm;
     handleClose();
+    if (callback) {
+      callback();
+    }
   };
 
   return (
@@ -50,10 +53,12 @@ export const ConfirmProvider: React.FC<{ children: ReactNode }> = ({ children })
         <ConfirmModal
           isOpen={dialogState.isOpen}
           title={dialogState.options.title}
+          subtitle={dialogState.options.subtitle}
           message={dialogState.options.message}
           confirmText={dialogState.options.confirmText}
           cancelText={dialogState.options.cancelText}
           isDanger={dialogState.options.isDanger}
+          variant={dialogState.options.variant}
           onConfirm={handleConfirm}
           onClose={handleClose}
         />
@@ -69,4 +74,3 @@ export const useConfirm = (): ConfirmContextType => {
   }
   return context;
 };
-

@@ -84,19 +84,27 @@ export const OrgStructureSettings: React.FC = () => {
     e.preventDefault();
     if (!editingUnit || !unitName.trim()) return;
 
-    try {
-      db.saveOrgUnit({
-        id: editingUnit.id,
-        name: unitName.trim(),
-        unit_type: unitType,
-        parent_unit_id: unitParentId || null,
-        notes: unitNotes.trim() || null,
-      });
-      setEditingUnit(null);
-      showToast('success', 'تم تحديث بيانات الوحدة التنظيمية بنجاح.');
-    } catch (err: any) {
-      showToast('error', err?.message || 'خطأ أثناء تعديل الوحدة التنظيمية');
-    }
+    confirmDialog({
+      title: 'تأكيد تعديل الوحدة التنظيمية',
+      message: `هل أنت متأكد من حفظ التعديلات على الوحدة التنظيمية "${unitName.trim()}"؟`,
+      confirmText: 'نعم، حفظ التعديلات',
+      variant: 'warning',
+      onConfirm: () => {
+        try {
+          db.saveOrgUnit({
+            id: editingUnit.id,
+            name: unitName.trim(),
+            unit_type: unitType,
+            parent_unit_id: unitParentId || null,
+            notes: unitNotes.trim() || null,
+          });
+          setEditingUnit(null);
+          showToast('success', 'تم تحديث بيانات الوحدة التنظيمية بنجاح.');
+        } catch (err: any) {
+          showToast('error', err?.message || 'خطأ أثناء تعديل الوحدة التنظيمية');
+        }
+      },
+    });
   };
 
   const handleDeleteUnit = (id: string) => {

@@ -1,5 +1,65 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: 'IBMPlexSansArabic';
+  src: local('IBM Plex Sans Arabic Thin'), url('/fonts/IBMPlexSansArabic-Thin.ttf') format('truetype');
+  font-weight: 100;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBMPlexSansArabic';
+  src: local('IBM Plex Sans Arabic ExtraLight'), url('/fonts/IBMPlexSansArabic-ExtraLight.ttf') format('truetype');
+  font-weight: 200;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBMPlexSansArabic';
+  src: local('IBM Plex Sans Arabic Light'), url('/fonts/IBMPlexSansArabic-Light.ttf') format('truetype');
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBMPlexSansArabic';
+  src: local('IBM Plex Sans Arabic'), local('IBM Plex Sans Arabic Regular'), url('/fonts/IBMPlexSansArabic-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBMPlexSansArabic';
+  src: local('IBM Plex Sans Arabic Medium'), url('/fonts/IBMPlexSansArabic-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBMPlexSansArabic';
+  src: local('IBM Plex Sans Arabic SemiBold'), url('/fonts/IBMPlexSansArabic-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBMPlexSansArabic';
+  src: local('IBM Plex Sans Arabic Bold'), url('/fonts/IBMPlexSansArabic-Bold.ttf') format('truetype');
+  font-weight: 700 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme {
+  --font-sans: 'IBMPlexSansArabic', 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+}
+
 @layer base {
   :root {
     --color-primary-blue: #4A90D9;
@@ -19,9 +79,13 @@
     --color-text-tertiary: #8E8E93;
   }
 
+  html,
   body {
-    font-family: 'Cairo', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    font-family: 'IBMPlexSansArabic', 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
     color: #1A1A2E;
+  }
+
+  body {
     background: linear-gradient(135deg, #E8F0FE 0%, #F0E6FA 50%, #FDE8F0 100%);
     min-height: 100vh;
   }
@@ -79,11 +143,11 @@
   background: rgba(142, 142, 147, 0.5);
 }
 
-/* Print styles specifically tailored for A5 Portrait */
+/* Print styles specifically tailored for A4 Portrait */
 @media print {
   @page {
-    size: A5 portrait;
-    margin: 4mm;
+    size: A4 portrait;
+    margin: 8mm;
   }
   body {
     background: #ffffff !important;
@@ -92,10 +156,13 @@
   body * {
     visibility: hidden;
   }
+  #printable-a4-sheet,
+  #printable-a4-sheet *,
   #printable-a5-sheet,
   #printable-a5-sheet * {
     visibility: visible;
   }
+  #printable-a4-sheet,
   #printable-a5-sheet {
     position: absolute !important;
     left: 0 !important;
@@ -104,7 +171,7 @@
     max-width: 100% !important;
     border: none !important;
     box-shadow: none !important;
-    padding: 2mm !important;
+    padding: 4mm !important;
     margin: 0 !important;
   }
 }

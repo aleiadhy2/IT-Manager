@@ -2241,10 +2241,22 @@ export class LocalDatabase {
     let saved: MaintenanceTicket;
 
     if (isNew) {
-      const initTechIds = this.getTicketTechnicianIds({
+      const explicitTechIds = this.getTicketTechnicianIds({
         assigned_technician_id: ticket.assigned_technician_id || null,
         assigned_technician_ids: ticket.assigned_technician_ids || null,
       });
+      const creatorRole = this.currentUser?.role;
+      const isEngineerCreator =
+        creatorRole === 'network_engineer' || creatorRole === 'support_engineer';
+      const creatorEmpId = this.currentUser?.employee_id || this.currentUser?.id || null;
+      const initTechIds =
+        explicitTechIds.length > 0
+          ? explicitTechIds
+          : isEngineerCreator && creatorEmpId
+          ? [creatorEmpId]
+          : [];
+      const autoAcceptedByEngineer = isEngineerCreator && initTechIds.length > 0;
+      const initialStatus: TicketStatus = autoAcceptedByEngineer ? 'in_progress' : 'submitted';
       const ticketNum = `TK-${new Date().getFullYear()}-${(this.tickets.length + 1).toString().padStart(5, '0')}`;
       saved = {
         id: generateUUID(),
@@ -2255,7 +2267,7 @@ export class LocalDatabase {
         description: ticket.description || '',
         priority: ticket.priority || 'medium',
         issue_category: ticket.issue_category || 'أجهزة وطرفيات',
-        status: 'submitted',
+        status: initialStatus,
         assigned_technician_id: initTechIds[0] || null,
         assigned_technician_ids: initTechIds,
         manager_notes: ticket.manager_notes || null,
@@ -2270,6 +2282,14 @@ export class LocalDatabase {
       };
       this.tickets.unshift(saved);
       this.addTicketHistory(saved.id, null, 'submitted', 'إنشاء البلاغ وتقديمه للمتابعة');
+      if (autoAcceptedByEngineer) {
+        this.addTicketHistory(
+          saved.id,
+          'submitted',
+          'in_progress',
+          'تم التعيين والقبول التلقائي ومباشرة البلاغ بواسطة المهندس المنشئ'
+        );
+      }
       this.logAudit('CREATE', 'maintenance_tickets', saved.id, null, saved);
       this.enqueueSync('maintenance_tickets', saved.id, 'create', saved, 0);
 
@@ -2431,34 +2451,67 @@ export class LocalDatabase {
         }
         toStatus = 'awaiting_parts_approval';
         if (payload.partLines && payload.partLines.length > 0) {
-          const reqId = generateUUID();
-          const partReq: TicketPartRequest = {
-            id: reqId,
-            ticket_id: ticketId,
-            requested_by: this.currentUser?.id || 'tech',
-            status: 'pending',
-            submitted_at: now,
-            server_version: 0,
-            lines: payload.partLines.map((l) => ({
+          const mergedMap = new Map<string, number>();
+          payload.partLines.forEach((l) => {
+            if (!l.itemId) return;
+            const prev = mergedMap.get(l.itemId) || 0;
+            mergedMap.set(l.itemId, prev + Math.max(1, Number(l.requestedQty) || 1));
+          });
+          const mergedLines = Array.from(mergedMap.entries()).map(([itemId, requestedQty]) => ({
+            itemId,
+            requestedQty,
+          }));
+
+          const existingPending = this.ticketPartRequests.find(
+            (pr) => pr.ticket_id === ticketId && pr.status === 'pending'
+          );
+
+          if (existingPending) {
+            existingPending.lines = mergedLines.map((l) => ({
               id: generateUUID(),
-              request_id: reqId,
+              request_id: existingPending.id,
               inventory_item_id: l.itemId,
               quantity_requested: l.requestedQty,
               quantity_approved: null,
               quantity_issued: 0,
-            })),
-          };
-          this.ticketPartRequests.push(partReq);
-          this.enqueueSync('ticket_part_requests', reqId, 'create', partReq, 0);
+            }));
+            this.enqueueSync(
+              'ticket_part_requests',
+              existingPending.id,
+              'update',
+              existingPending,
+              existingPending.server_version
+            );
+          } else {
+            const reqId = generateUUID();
+            const partReq: TicketPartRequest = {
+              id: reqId,
+              ticket_id: ticketId,
+              requested_by: this.currentUser?.id || 'tech',
+              status: 'pending',
+              submitted_at: now,
+              server_version: 0,
+              lines: mergedLines.map((l) => ({
+                id: generateUUID(),
+                request_id: reqId,
+                inventory_item_id: l.itemId,
+                quantity_requested: l.requestedQty,
+                quantity_approved: null,
+                quantity_issued: 0,
+              })),
+            };
+            this.ticketPartRequests.push(partReq);
+            this.enqueueSync('ticket_part_requests', reqId, 'create', partReq, 0);
 
-          // Alert approval authority
-          this.addNotification({
-            user_id: 'emp-005',
-            title: `طلب قطع غيار للتذكرة ${ticket.ticket_number}`,
-            message: `طلب مهندس الصيانة قطع غيار بحاجة لاعتمادك.`,
-            type: 'warning',
-            reference_id: ticketId,
-          });
+            // Alert approval authority
+            this.addNotification({
+              user_id: 'emp-005',
+              title: `طلب قطع غيار للتذكرة ${ticket.ticket_number}`,
+              message: `طلب مهندس الصيانة قطع غيار بحاجة لاعتمادك.`,
+              type: 'warning',
+              reference_id: ticketId,
+            });
+          }
         }
         break;
 
@@ -2633,6 +2686,86 @@ export class LocalDatabase {
     this.enqueueSync('maintenance_tickets', ticketId, 'update', ticket, ticket.server_version);
     this.notify();
     return ticket;
+  }
+
+  public updatePendingPartRequest(
+    ticketId: string,
+    partLines: { itemId: string; requestedQty: number }[]
+  ): MaintenanceTicket {
+    this.assertOnline('تعديل طلب قطع الغيار المعلق');
+    const ticket = this.tickets.find((t) => t.id === ticketId);
+    if (!ticket) throw new Error('التذكرة غير موجودة');
+
+    if (ticket.status !== 'awaiting_parts_approval') {
+      throw new Error('لا يمكن تعديل طلب قطع الغيار بعد اعتماد المدير للطلب أو تغيير حالة التذكرة');
+    }
+
+    const role = this.currentUser?.role || 'system_admin';
+    const isEngineerRole = role === 'network_engineer' || role === 'support_engineer';
+    if (!isEngineerRole) {
+      throw new Error('تعديل وإضافة أصناف طلب قطع الغيار المعلق مقتصر على المهندس المعين فقط');
+    }
+
+    const actorIds = new Set(
+      [this.currentUser?.employee_id, this.currentUser?.id].filter(Boolean) as string[]
+    );
+    const techIds = this.getTicketTechnicianIds(ticket);
+    const leaderId = techIds[0] || null;
+    if (leaderId && !actorIds.has(leaderId)) {
+      throw new Error('صلاحية تعديل طلب قطع الغيار مقتصرة على قائد الفريق المعين فقط');
+    }
+
+    const pendingReq = this.ticketPartRequests.find(
+      (pr) => pr.ticket_id === ticketId && pr.status === 'pending'
+    );
+    if (!pendingReq) {
+      throw new Error('لا يوجد طلب قطع غيار معلق قيد انتظار الاعتماد حالياً');
+    }
+
+    const mergedMap = new Map<string, number>();
+    partLines.forEach((l) => {
+      if (!l.itemId) return;
+      const prev = mergedMap.get(l.itemId) || 0;
+      mergedMap.set(l.itemId, prev + Math.max(1, Number(l.requestedQty) || 1));
+    });
+    const mergedLines = Array.from(mergedMap.entries()).map(([itemId, requestedQty]) => ({
+      itemId,
+      requestedQty,
+    }));
+
+    if (mergedLines.length === 0) {
+      throw new Error('يجب أن يحتوي طلب قطع الغيار على صنف واحد على الأقل');
+    }
+
+    const now = Date.now();
+    pendingReq.lines = mergedLines.map((l) => ({
+      id: generateUUID(),
+      request_id: pendingReq.id,
+      inventory_item_id: l.itemId,
+      quantity_requested: l.requestedQty,
+      quantity_approved: null,
+      quantity_issued: 0,
+    }));
+
+    ticket.updated_at = now;
+    this.addTicketHistory(
+      ticketId,
+      'awaiting_parts_approval',
+      'awaiting_parts_approval',
+      'update_pending_parts',
+      `تعديل وتحديث أصناف طلب قطع الغيار المعلق (${mergedLines.length} أصناف) قبل اعتماد المدير`
+    );
+    this.logAudit('UPDATE', 'ticket_part_requests', pendingReq.id, null, pendingReq);
+    this.enqueueSync(
+      'ticket_part_requests',
+      pendingReq.id,
+      'update',
+      pendingReq,
+      pendingReq.server_version
+    );
+    this.enqueueSync('maintenance_tickets', ticketId, 'update', ticket, ticket.server_version);
+    this.notify();
+    return this.getTicketById(ticketId) || ticket;
   }
 
   public addTicketHistory(ticketId: string, from_status: TicketStatus | null, to_status: TicketStatus, action: string, comment?: string) {

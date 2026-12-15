@@ -130,14 +130,23 @@ export const FormBuilderView: React.FC = () => {
 
   const handleToggleActiveType = (type: AssetType, e: React.MouseEvent) => {
     e.stopPropagation();
-    try {
-      db.saveAssetType({
-        id: type.id,
-        is_active: !(type.is_active ?? true),
-      });
-    } catch (err: any) {
-      alert(err.message || 'خطأ أثناء تغيير حالة القالب');
-    }
+    const nextActive = !(type.is_active ?? true);
+    confirmDialog({
+      title: nextActive ? 'تأكيد تفعيل القالب' : 'تأكيد تعطيل القالب',
+      message: `هل أنت متأكد من ${nextActive ? 'تفعيل' : 'تعطيل'} نوع الأصل "${type.name_ar}"؟`,
+      confirmText: nextActive ? 'نعم، تفعيل' : 'نعم، تعطيل',
+      variant: nextActive ? 'info' : 'warning',
+      onConfirm: () => {
+        try {
+          db.saveAssetType({
+            id: type.id,
+            is_active: nextActive,
+          });
+        } catch (err: any) {
+          alert(err.message || 'خطأ أثناء تغيير حالة القالب');
+        }
+      },
+    });
   };
 
   const handleDeleteType = () => {
@@ -228,22 +237,37 @@ export const FormBuilderView: React.FC = () => {
     e.preventDefault();
     if (!newTypeName.trim() || !newTypeCode.trim()) return;
 
-    try {
-      const created = db.saveAssetType({
-        id: editingType?.id,
-        code: newTypeCode.trim(),
-        name_ar: newTypeName.trim(),
-        icon_key: newTypeIcon,
-        is_active: newTypeIsActive,
+    const saveType = () => {
+      try {
+        const created = db.saveAssetType({
+          id: editingType?.id,
+          code: newTypeCode.trim(),
+          name_ar: newTypeName.trim(),
+          icon_key: newTypeIcon,
+          is_active: newTypeIsActive,
+        });
+        setSelectedTypeId(created.id);
+        setShowNewTypeModal(false);
+        setEditingType(null);
+        setNewTypeCode('');
+        setNewTypeName('');
+      } catch (err: any) {
+        alert(err.message || 'خطأ أثناء حفظ نوع الأصل');
+      }
+    };
+
+    if (editingType) {
+      confirmDialog({
+        title: 'تأكيد تعديل نوع الأصل',
+        message: `هل أنت متأكد من حفظ التعديلات على نوع الأصل "${newTypeName.trim()}"؟`,
+        confirmText: 'نعم، حفظ التعديلات',
+        variant: 'warning',
+        onConfirm: saveType,
       });
-      setSelectedTypeId(created.id);
-      setShowNewTypeModal(false);
-      setEditingType(null);
-      setNewTypeCode('');
-      setNewTypeName('');
-    } catch (err: any) {
-      alert(err.message || 'خطأ أثناء حفظ نوع الأصل');
+      return;
     }
+
+    saveType();
   };
 
   const handleCreateField = (e: React.FormEvent) => {
@@ -261,32 +285,47 @@ export const FormBuilderView: React.FC = () => {
       conditionJson = JSON.stringify({ field_key: fieldConditionField.trim(), equals: fieldConditionValue.trim() });
     }
 
-    try {
-      db.saveFieldDefinition(
-        {
-          id: editingField?.id,
-          asset_type_id: selectedTypeId,
-          field_key: generatedKey,
-          label_ar: fieldLabel.trim(),
-          data_type: fieldType,
-          is_required: fieldRequired,
-          is_filterable: fieldFilterable,
-          condition_json: conditionJson,
-          row_number: fieldRowNumber,
-        },
-        optionsList
-      );
-      setShowNewFieldModal(false);
-      setEditingField(null);
-      setFieldKey('');
-      setFieldLabel('');
-      setFieldOptionsText('');
-      setFieldConditionField('');
-      setFieldConditionValue('');
-      setFieldRowNumber(1);
-    } catch (err: any) {
-      alert(err.message || 'خطأ أثناء حفظ تعريف الحقل');
+    const saveField = () => {
+      try {
+        db.saveFieldDefinition(
+          {
+            id: editingField?.id,
+            asset_type_id: selectedTypeId,
+            field_key: generatedKey,
+            label_ar: fieldLabel.trim(),
+            data_type: fieldType,
+            is_required: fieldRequired,
+            is_filterable: fieldFilterable,
+            condition_json: conditionJson,
+            row_number: fieldRowNumber,
+          },
+          optionsList
+        );
+        setShowNewFieldModal(false);
+        setEditingField(null);
+        setFieldKey('');
+        setFieldLabel('');
+        setFieldOptionsText('');
+        setFieldConditionField('');
+        setFieldConditionValue('');
+        setFieldRowNumber(1);
+      } catch (err: any) {
+        alert(err.message || 'خطأ أثناء حفظ تعريف الحقل');
+      }
+    };
+
+    if (editingField) {
+      confirmDialog({
+        title: 'تأكيد تعديل الحقل الديناميكي',
+        message: `هل أنت متأكد من حفظ التعديلات على الحقل "${fieldLabel.trim()}"؟`,
+        confirmText: 'نعم، حفظ التعديلات',
+        variant: 'warning',
+        onConfirm: saveField,
+      });
+      return;
     }
+
+    saveField();
   };
 
   if (currentUser?.role !== 'system_admin') {
